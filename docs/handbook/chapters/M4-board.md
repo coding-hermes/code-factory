@@ -78,6 +78,9 @@ is live, do not force); ERROR → the lock state is UNKNOWN — stop and diagnos
 (permissions, filesystem) instead of writing the board on an unproven negative; RESIDUE → the
 file is a stale artifact, not a barrier — proceed and file a row to have it removed deliberately.
 
+<a id="III.M4.S1"></a>
+### III.M4.S1 — write and validate rows (`boardctl`, `board_lock.py`)
+
 **`scripts/boardctl` write path, validation and read-back (CF-344, AC1).** The write path is the
 wrapper plus the external binary, and it is the only sanctioned writer of the two JSONL files.
 No unit appendix page exists for `scripts/boardctl` and none is owed: the page census is
