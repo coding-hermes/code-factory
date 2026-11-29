@@ -1096,3 +1096,6 @@
 {"id":1093,"timestamp":"2026-11-29T20:39:45Z","event_type":"task_completed","task_id":"CF-545","actor":"foreman","detail":"{\"status\":\"complete\"}"}
 {"id":1094,"timestamp":"2026-11-29T20:54:34Z","event_type":"task_created","task_id":"CF-555","actor":"foreman","detail":"{\"id\":\"CF-555\",\"status\":\"pending\"}"}
 {"id":1095,"timestamp":"2026-11-29T22:59:29Z","event_type":"task_created","task_id":"INT-CI-20261129-01","actor":"foreman","detail":"{\"id\":\"INT-CI-20261129-01\",\"status\":\"pending\"}"}
+{"id":1096,"timestamp":"2026-11-29T23:25:13Z","event_type":"task_updated","task_id":"CF-120","actor":"owner-rulings-apply","detail":"rulings-apply:CF-120 OWNER RULING 2026-11-29 annotation appended; status pending->pending"}
+{"id":1097,"timestamp":"2026-11-29T23:25:14Z","event_type":"task_updated","task_id":"CF-053","actor":"owner-rulings-apply","detail":"rulings-apply:CF-053 OWNER RULING 2026-11-29 annotation appended; status in_progress->in_progress"}
+{"id":1098,"timestamp":"2026-11-29T23:25:15Z","event_type":"task_updated","task_id":"CF-148","actor":"owner-rulings-apply","detail":"rulings-apply:CF-148 OWNER RULING 2026-11-29 annotation appended; status pending->pending"}
