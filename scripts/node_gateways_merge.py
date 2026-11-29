@@ -157,7 +157,9 @@ def load_artifact(path: str) -> dict:
     except ValueError as exc:
         raise Refused(f"gateways artifact is not JSON: {path} — {exc}") from exc
     if TOKEN_RE.search(json.dumps(doc, ensure_ascii=False)):
-        raise Refused("gateways artifact carries token bytes (M13 R2); nothing was written")
+        raise Refused(
+            "gateways artifact carries token bytes (M13 R2); nothing was written"
+        )
     if not isinstance(doc, dict):
         raise Refused(f"gateways artifact must be a JSON object: {path}")
     platforms = doc.get("platforms")
