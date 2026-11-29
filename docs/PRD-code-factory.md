@@ -49,6 +49,15 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
+**Status 2026-11-29T12:58Z (board re-measured at `d204645a` — 647 task rows, 1092 events: 273
+complete, 17 in_progress, 5 blocked, 352 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
+membership unchanged.** `P5G-27` closed `complete` and one row arrived (`CF-554`, the section=80
+selftest red) since the `2026-11-29T10:31Z` paragraph below; the board-close commit `d204645a`
+moved the census, so this paragraph re-anchors the live block per the fail-closed probe contract.
+The eleven open defects read unchanged at `d204645a`: `CF-001`, `CF-002`, `CF-004`,
+`CF-136`, `CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132` (`pending`);
+`CF-110`, `CF-112` (`blocked`).
+
 **Status 2026-11-29T10:31Z (board re-measured at `ad01040f` — 646 task rows, 1090 events: 272
 complete, 17 in_progress, 5 blocked, 352 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
 membership unchanged.** Ten rows closed `complete` since the `2026-11-27T18:45Z` paragraph below
