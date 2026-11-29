@@ -49,6 +49,17 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
+**Status 2026-11-29T21:05Z (board re-measured at `4ec99c85` — 647 task rows, 1096 events: 277
+complete, 17 in_progress, 5 blocked, 348 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
+membership unchanged.** `CF-545` closed `complete` (formatter-only re-wrap of
+`scripts/node_gateways_merge.py` so the whole-tree formatter gate is green at `81b5d4a1`; judge run
+`1aa81ca9` verdict `39e06086` and `task complete` run `316b2042` both graded that tip; the
+board-close commit `4ec99c85` appended the event this paragraph re-anchors, and the hosted selftest
+that went red on `3e242b2a` for the same one-event lag is the class this re-anchor closes).
+The eleven open defects read unchanged at `4ec99c85`: `CF-001`, `CF-002`, `CF-004`, `CF-136`,
+`CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132` (`pending`); `CF-110`, `CF-112`
+(`blocked`).
+
 **Status 2026-11-29T19:00Z (board re-measured at `3e242b2a` — 647 task rows, 1095 events: 276
 complete, 17 in_progress, 5 blocked, 349 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
 membership unchanged.** `CF-232` closed `complete` (docs correction: the foreman runs on the
