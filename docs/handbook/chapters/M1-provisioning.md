@@ -635,6 +635,87 @@ specified contract only, not deployed enforcement or live reachability.
 
 ch:trace row=P5G-21 spec=docs/handbook/OUTLINE.md#node-side-modules wave=none:sync-lane-inline test=tests/test_p5g21_network_contract.py doc=docs/handbook/chapters/M1-provisioning.md prompt=none:ephemeral-brief evidence=none:deterministic-vector-in-test witness=none:offline-deterministic-vector-no-live-node verdict=none:foreman-verifies-and-closes commit=none:worker-commit memory=none:foreman-writes
 
+### III.M1.S8 — Evidence custody and retention (P5G-25)
+
+This is a **target contract**, not a claim that an evidence resolver, a retention-index
+enforcer or a Bunker-loss recovery path is implemented. Source inspection is pinned to
+code-factory commit `42b4ee61420aa36e886f13f16c3bebd5cd941f6e`: the measured surfaces are
+Part I §1.9.7a and §1.9.8 (`docs/handbook/parts/I-system-arrangement.md`), Part IV
+§IV.2.8, §IV.5.2 and the artifact register (`docs/handbook/parts/IV-contract-register.md`),
+Part VI §35.1 (`docs/handbook/parts/VI-failure-risk.md`), and the III.M3
+(`docs/handbook/chapters/M3-repository.md` — its §17.4 defines the evidence reference,
+receipts, holds and loss recovery this subsection synthesizes for the provisioning
+controller) and III.M4 board chapter (`docs/handbook/chapters/M4-board.md`). The pin
+covers repository source only — no external forge, Bunker host, object store or
+gitreins/boardctl binary version is pinned by it.
+
+The question this subsection answers (CF2A-01, source finding P5-B-27): how can a fresh
+controller resolve and authenticate every evidence reference after Bunker loss, and what
+retention rule prevents accepted evidence from being deleted?
+
+Actor: The evidence service owns content-addressed custody: it refuses `DIGEST_MISMATCH` on store, never replaces stored bytes and signs `cf.evidence-receipt.v1` receipts under `CF2A-EVIDENCE-1` (M3 §17.4); the publisher acquires the non-expiring retention hold before the reference is written; the evidence owner — the foreman acting through the board (M4 §10) — is the only actor that may sign a tombstone or supersede accepted evidence; the fresh controller resolves, re-verifies and repairs but never mints, re-derives or deletes; and the local resource agent alone executes deletion, after the §1.9.8 cleanup conditions hold. No actor authenticates evidence by where the bytes were found — only by what they hash to.
+Data shape: An evidence reference is a content address, `cas+sha256://<project_id>/<64-lowercase-hex>`, naming immutable bytes (M3 §17.4) together with its phase subject — `staged`, `source`, `integrated`, `publication` or `closure` (§IV.5.2) — and the digest of its signed receipt; the digest is the identity, so any byte-identical copy resolves to the same evidence. Accepted evidence is the `publication`/`closure` subject `{commit_oid, tree_digest}`: the accepted object lives as git objects at the authoritative remote, the graded run as a run-id-bound evidence run (`--evidence-run-id`, M4 §6/§11) and the closeout in the in-repo board record; storing requires two verified copies in distinct failure domains with at least one controller-readable after Bunker destruction (M3 §17.4). Backups are `cf.evidence-backup.v1` manifests whose own digest lives in an independent signed receipt under `CF2A-BACKUP-1` (VI §35.1), never inside the manifest itself.
+Ordering: Write order is object → hold → reference: bytes durable in two distinct failure domains first, the replicated receipt issued only after the service re-reads and hashes both copies, then the non-expiring retention hold, then the reference that names the digest (M3 §17.4); a closeout binds `--evidence-run-id` only afterwards (M4 §6/§11). Read order on a fresh controller is reference → copy → readback → admit: read a surviving copy, re-read and hash the bytes, verify the signed receipt, re-prove accepted-object ancestry on a fresh fetch (§IV.5.2 publication readback), and only then admit; exact digest readback and signed receipt verification are required even on HTTP 200.
+Failure behavior: A copy whose digest readback differs is refused — `DIGEST_MISMATCH`, the bytes named and never admitted, and the retention-index entry never deleted. A reference with no surviving controller-readable copy is `EVIDENCE_UNAVAILABLE`: it blocks closure instead of leaving it silently complete, raises the incident, forbids synthesis, and stays UNVERIFIED until restore (M3 §17.4). `PUBLICATION_DRIFT` (§IV.5.2) refuses a rewritten accepted object. An age-only reaper never removes rooted evidence, and removing rooted evidence without an owner-signed tombstone, a verified backup and the elapsed grace is refused (fail closed). A commit message or a chat claim is never resolution proof (M4 §10).
+Recovery rule: After Bunker loss the fresh controller re-resolves every reference from the surviving copies — content addressing makes a byte-identical survivor the evidence of record — verifies each receipt, re-proves accepted-object ancestry on a fresh fetch, repairs the lost replica from the verified survivor, and rebuilds the retention index from durable records; restore checks all bytes, receipts, holds and board markers before scheduling resumes (M3 §17.4). The retention decision is the second table below: the non-expiring hold bars deletion until the owner signs a tombstone, the grace elapses and a verified backup receipt exists; both deletable vectors require that verified backup, so neither accepted evidence nor the last copy of anything is ever destroyed (M3 §17.4, §1.9.8).
+
+The resolution decision after Bunker loss is tabulated so it can be checked without a
+Bunker. The copy column reads a surviving controller-readable copy outside the lost host
+(authoritative remote object, out-of-Bunker replica or backup store); the readback
+column is the recomputed SHA-256 of those bytes compared against the reference; the
+verdict is the admission state and the action binds the controller. These vectors
+describe the contract, not a deployed resolver.
+
+| case | surviving copy | digest readback | verdict | controller action |
+|---|---|---|---|---|
+| copy_verified | yes | exact digest readback | authenticated | admit the survivor as the evidence of record under the same digest; re-verify the signed receipt; the non-expiring hold carries over; repair the lost replica from this survivor |
+| copy_corrupt | yes | digest mismatch | refused | quarantine the bytes and name the mismatch (`DIGEST_MISMATCH`); never admit them; never delete the retention-index entry; fetch the other failure domain's copy or restore from backup |
+| no_copy | no | not computable | unverified | raise the incident and block every closeout binding the reference (`EVIDENCE_UNAVAILABLE`); never synthesize content; restore only through the `cf.evidence-backup.v1` manifest and its independent signed receipt |
+
+The retention decision is tabulated separately; every vector assumes
+`protected_path = 0` (a protected-path match refuses deletion outright, §1.9.8).
+`tombstone_signed` marks the owner-signed tombstone that is the only release path for a
+rooted hold; `backup_verified` marks a verified backup receipt for the object's current
+version; `grace_elapsed` means the tombstone's 30-day grace for rooted evidence, or the
+90-day minimum retention for unreferenced failed-run evidence, has passed. Deletion
+requires no live hold, that verified backup and the elapsed grace together — exactly two
+vectors permit it, and both require the backup, so no deletion can ever destroy the
+last copy. These vectors describe the contract, not a deployed reaper.
+
+| case | hold_live | tombstone_signed | backup_verified | grace_elapsed | delete_allowed |
+|---|---|---|---|---|---|
+| accepted_rooted | 1 | 0 | 1 | 0 | 0 |
+| accepted_tombstoned_no_grace | 1 | 1 | 1 | 0 | 0 |
+| accepted_released_no_backup | 0 | 1 | 0 | 1 | 0 |
+| accepted_released_ready | 0 | 1 | 1 | 1 | 1 |
+| unrooted_unexpired | 0 | 0 | 1 | 0 | 0 |
+| unrooted_no_backup | 0 | 0 | 0 | 1 | 0 |
+| unrooted_ready | 0 | 0 | 1 | 1 | 1 |
+
+**Measured source boundary.** At the pinned commit the contracts above are specified but
+their enforcers are not shipped by this repository: nothing in `scripts/` answers
+`cas+sha256://` storage, keeps a retention index or hold registry, signs tombstones or
+verifies `cf.evidence-backup.v1` manifests, and `scripts/board_evidence_check.py` is a
+census report, not a gate (M4 §7). The gitreins evidence-run history and the external
+`boardctl` binary are surfaces the contract depends on but does not implement, and a
+worker-local or untracked history path is never an accepted reference (M3 §17.4);
+`scripts/land-node-branch.sh` proves ancestry for pushed objects and neither resolves a
+lost host nor enforces holds. Resolution after Bunker loss, cross-failure-domain
+replication, hold enforcement, tombstone release and restore are therefore
+TARGET-UNIMPLEMENTED / UNVERIFIED; the tables above are checked for internal consistency
+only.
+
+The deterministic validation artifact is the pair of tables above. From the repository
+root run `python3 -m unittest discover -s tests -p test_p5g25_evidence_custody.py -v`:
+it parses both tables, checks every vector, cross-checks each verdict against the rule
+it tabulates, and runs negative controls (lifting the accepted-evidence hold bar,
+blocking the only sanctioned deletion, deleting without a verified backup receipt,
+authenticating corrupt bytes, silently authenticating a lost reference, and re-arming an
+age-only reaper). It validates the specified contract only — not a deployed evidence
+service, hold registry or restore path.
+
+ch:trace row=P5G-25 spec=docs/handbook/OUTLINE.md#node-side-modules wave=none:serial-worker test=tests/test_p5g25_evidence_custody.py doc=docs/handbook/chapters/M1-provisioning.md prompt=none:ephemeral-brief evidence=none:deterministic-vector-in-test witness=none:offline-deterministic-vector-no-live-bunker verdict=none:foreman-verifies-and-closes commit=none:worker-commit memory=none:foreman-writes
+
 ## 6. Contracts in and out
 
 M1's canonical edges are CT-22 (enrollment/registration) and CT-23 (Bunker
