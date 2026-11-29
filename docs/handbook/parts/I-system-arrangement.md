@@ -1393,6 +1393,214 @@ vectors, never sums unlike units. Rebalance occurs only on desired pool/profile
 change or failed readiness, not because a lexically earlier host reappeared.
 [CT-27; Part V hosts/bunkers requirements; F2]
 
+#### 1.9.5a Deterministic admission and placement algorithm (P5G-27)
+
+Status: TARGET-UNIMPLEMENTED / UNVERIFIED. This is a design contract for the
+deterministic scheduling and placement algorithm, not evidence that a two-phase
+allocator, its reservation transactions or its snapshot arithmetic is deployed.
+Source baseline `11b7835c8cc9974f83082987e7d4ee31d075535c` pins this
+repository's Part I §1.9.5 placement arithmetic (P5-A-10), the M9 §16 ordered
+admission and allocation rules (`docs/handbook/chapters/M9-scheduler.md`,
+P5-C-09), the Part V declaration schema (`docs/handbook/parts/V-settings.md`),
+the F1/F2 flow stages (`docs/handbook/parts/II-flows.md`), the evidence-phase
+rules (`docs/handbook/parts/IV-contract-register.md`) and the work-derivation
+chain (`docs/handbook/parts/VII-work-derivation.md`); it pins no external
+scheduler, manager or host-agent version.
+
+The question this subsection answers (P5G-27; sources P5-A-10, P5-C-09): given
+identical lanes, board, clocks and hosts, what resource arithmetic, fairness,
+freshness, ordering, tie-break and atomic reservation algorithm yields the same
+admission and placement? The answer composes the two adopted surfaces — M9 §16
+admission (scheduler) and Part I §1.9.5 placement (manager) — states them as
+written, and reports the seams they leave open instead of silently resolving
+them.
+
+Actor: The scheduler owns admission and settlement: it evaluates the M9 §16
+ordered predicates and two-phase allocation per evaluation, admits by namespace
+reservation and merged capacity order, and settles the round — admit and settle
+are scheduler hops under CT-01 and CT-06 (`docs/handbook/parts/VII-work-derivation.md`). The Factory manager owns host placement and its reservations: it selects eligible capacity, fills missing replica ordinals and rebalances only within the declared eligible host pool (§1.3 owned decisions; F2 step 2, which persists the allocation as a resumable provisioning operation); neither side writes the other's state, and evidence each side records stays phase-discriminated — `staged`, `source`, `integrated`, `publication` and `closure` are different records, and a staged record never names a commit that does not exist yet (`docs/handbook/parts/IV-contract-register.md`).
+Data shape: Two distinct closed integer vectors, never conflated: the host capacity/requirement vector is exactly `{cpu_millis, memory_bytes, disk_bytes, capabilities, network_refs}` (§1.9.5; nonnegative integers with requirements positive, capabilities sorted unique), while the round admission `ResourceVector` is exactly `{cpu_millis, memory_bytes, max_output_bytes, worker_attempts, concurrency}` (M9 §16; `worker_attempts` 0..20000, `concurrency` positive) — all quantities are integers with explicit units, boolean-with-budget fields and untyped capacity strings are `INVALID_BODY`. Lane state: priority integer 0..9 default 5 (0 highest); weight integer 1..1000, a capacity cost and never a priority; `eligible_since` persisted when a lane first survives the safety predicates and not reset by capacity deferral; namespace reservation an integer slot count default 0 with `hard_cap` defaulting to global `max_concurrent`, their sum bounded by it (M9 §16; Part V §V.9 declares `{reserved: 0..1024 default 0, hard_cap: 1..1024 default max_concurrent}`). Hosts carry declared capacity limits — declared limit and observed availability are separate records (Part V `hosts[]`) — allocation considers only a project's declared `eligible_hosts` with no silent expansion, and bunker requirements name disk/memory/network/capability constraints. One evaluation consumes exactly one durable config generation, one board snapshot, one capacity snapshot and one authority clock instant. Weight above the total budget is `CONFIG_INVALID` at configuration time, not a permanently waiting candidate.
+Ordering: Ordered predicates first, in M9 §16's fixed order of authority — disabled → `DISABLED`; invalid identity/profile → `INVALID_CONFIG`; unavailable ownership/health/load data → `UNKNOWN`; active round → `BUSY`; stale/unreadable board → `BOARD_UNAVAILABLE`; failed dependency/claim safety → `SAFETY_REFUSED`; tasks mode with no eligible task → `NO_WORK`; cadence or tasks-pacing not due → `NOT_DUE`; required hook plan invalid → `HOOK_REFUSED` — and only survivors enter allocation; a cooldown reporter without a board still requires its declared input snapshots and never receives a fabricated empty board. Fairness aging: effective priority is `max(0, priority - floor(wait_seconds / 300))`; the total candidate order is `(effective_priority, eligible_since, lane_id)` ascending, ties broken bytewise on the lane ID. Phase one visits namespaces in bytewise order and admits each namespace's oldest ordered candidates until its reserved slot count (including active rounds) is met. Phase two merges all remaining candidates in the same total order and admits those that fit, checked in this sequence: global slots, namespace `hard_cap`, host resources, weight budget — active plus newly reserved weights must not exceed the budget and every `ResourceVector` component must fit; a non-fitting lane is `CAPACITY_DEFERRED` and scanning continues. Every admitted round, in either phase, reserves host capacity in the same transaction: eligible hosts are sorted bytewise by host ID, first fit is applied componentwise on the free-capacity vector, each choice subtracts its requirement vector before the next, and free capacity is componentwise `min(declared limit, measured total)` minus observed non-Factory usage minus committed live allocations minus unexpired reservations, clamped at zero; missing replica ordinals fill in order. The allocator snapshots generation, observations and reservation versions, and writes no partial resource reservation.
+Failure behavior: A non-fitting lane is `CAPACITY_DEFERRED` with the first failed check named, and nothing of it persists: all host, namespace and global reservations and the admission are one serializable transaction with snapshot versions, so a deferred lane leaves host ledgers, namespace slot counts, global slots and the weight running sum exactly as before — weight-budget exhaustion defers while slots remain free, and no overcommit is ever written. A CAS loss never patches a delta: the manager's reservation CAS rechecks all versions under the manager journal lock and conflict restarts the calculation (§1.9.5), and the scheduler's CAS loss reruns the complete evaluation (M9 §16). Freshness gates: a host vector uses one observation at most 30 seconds old with all required probes passing — absent units or partial observations exclude the host — and host reservations expire after 120 seconds unless renewed every 40 seconds; entered irreversible effects remain allocated until discovery proves absence or deletion, and release never deletes a resource merely because a reserve expired. An unreadable or stale board is `UNKNOWN`/`DEFERRED`, never an empty board; shortfall reports the unplaced replica count plus per-resource requested/allocated vectors, never sums of unlike units; continuous capacity exhaustion is exposed as oldest-eligible age, not an unconditional liveness promise. One hop may refuse — a refusal names a reason, and a silent drop is a defect, not a decision.
+Recovery rule: After any failed or interrupted reservation, restart from snapshots, never from a remembered delta: recheck all reservation versions under the manager journal lock and rerun the complete evaluation on conflict or CAS loss. Reconcile by snapshot versions: committed live allocations stand, unexpired reservations keep counting against free capacity until they expire or release, and an expired reservation releases without deleting the resource. A previously deferred lane re-enters the next evaluation with its persisted `eligible_since` unchanged — deferral does not reset fairness state. Rebalance occurs only on a desired pool/profile change or failed readiness, never because a lexically earlier host reappeared; existing healthy allocations remain. Redelivery of a previously settled request is idempotent — reconciliation does not duplicate accepted publication and does not reset the round budget (F1 verification scenario 2, `docs/handbook/parts/II-flows.md`) — and unknown exec, transport or remote-effect state remains unknown until reconciled: no derivation step converts it into a fresh attempt, a second mutation or success.
+
+Surface seams, reported rather than silently adopted. (1) Vector scope: M9 §16's
+admission-time host fit checks the round `ResourceVector`, which has no
+`disk_bytes`, `capabilities` or `network_refs` components, while the manager's
+placement fit (§1.9.5, F2's disk floor, Part V bunker requirements) uses the
+full requirement vector — the surfaces never define one unified vector, so a
+lane can pass admission whose later placement fails on disk. (2) Phase-one
+resource checking: M9 §16 defines the resource checks for phase two only; phase
+one is bounded by the namespace's reserved slot count alone, so a reserved
+namespace's oldest candidate is admitted before any host-resource check. This
+subsection states both surfaces as written.
+
+The deterministic vector below exercises the composed algorithm on a fixed
+input and is checkable without a running scheduler. Evaluation instant
+`t = 1000 s`; all five lanes survive the ordered predicates (tasks mode,
+workable boards, cadence due), so the vector starts at allocation. Lane rows
+are `namespace, priority, eligible_since, weight, cpu_millis, memory_bytes`:
+
+| input | value |
+|---|---|
+| weight_budget | 12 |
+| global_max_concurrent | 5 |
+| clock_t | 1000 |
+| namespace alpha reserved / hard_cap | 1 / 2 |
+| namespace beta reserved / hard_cap | 0 / 3 |
+| host h-a free cpu_millis / memory_bytes | 2000 / 4000000000 |
+| host h-b free cpu_millis / memory_bytes | 2000 / 4000000000 |
+| lane L-b | alpha, 5, 400, 4, 1000, 1000000000 |
+| lane L-a | alpha, 4, 1000, 4, 1500, 2000000000 |
+| lane L-e | beta, 5, 1000, 2, 500, 1000000000 |
+| lane L-c | beta, 5, 700, 2, 500, 1000000000 |
+| lane L-d | beta, 6, 1000, 9, 100, 100000000 |
+
+Aging is visible twice: L-b has waited 600 seconds (`5 - floor(600/300)` →
+effective priority 3) and L-c has waited 300 seconds (`5 - floor(300/300)` →
+effective priority 4), which orders aged L-c ahead of the un-aged priority-4
+lane L-a via the `eligible_since` key. Expected results, in admission order:
+
+| lane | sort key (effective_priority, eligible_since, lane_id) | stage | outcome | placement | defer reason |
+|---|---|---|---|---|---|
+| L-b | (3, 400, L-b) | one | ADMITTED | h-a | none |
+| L-c | (4, 700, L-c) | two | ADMITTED | h-a | none |
+| L-a | (4, 1000, L-a) | two | ADMITTED | h-b | none |
+| L-e | (5, 1000, L-e) | two | ADMITTED | h-a | none |
+| L-d | (6, 1000, L-d) | two | CAPACITY_DEFERRED | unplaced | weight_budget |
+
+Residual free-capacity ledger after the transaction:
+
+| host | free cpu_millis | free memory_bytes |
+|---|---|---|
+| h-a | 0 | 1000000000 |
+| h-b | 500 | 2000000000 |
+
+L-d is deferred by the weight budget alone: a fifth global slot remains, beta's
+`hard_cap` has room, and h-b could still fit its 100/100000000 vector — the
+all-or-nothing transaction writes none of it, which the unchanged residual
+ledger shows. L-b's phase-one admission is bounded by alpha's reserved slot
+count and its placement follows the same first-fit walk in the same transaction
+(seam 2 above). These vectors describe the contract, not a production
+implementation.
+
+Run from the repository root:
+
+```bash
+python3 -c '
+import sys
+doc = open("docs/handbook/parts/I-system-arrangement.md").read()
+sec = doc.split("#### 1.9.5a")[1].split("\n### ")[0]
+rows = []
+for ln in sec.splitlines():
+    s = ln.strip()
+    if s.startswith("|") and s.endswith("|") and "---" not in s:
+        rows.append([c.strip() for c in s.split("|")[1:-1]])
+inp = {}
+res = []
+led = []
+for c in rows:
+    if len(c) == 2 and (c[0] in ("weight_budget", "global_max_concurrent", "clock_t") or c[0].startswith(("namespace ", "host ", "lane "))):
+        inp[c[0]] = c[1]
+    elif len(c) == 6 and c[0].startswith("L-"):
+        res.append(c)
+    elif len(c) == 3 and c[0].startswith("h-"):
+        led.append(c)
+budget = int(inp["weight_budget"])
+slots = int(inp["global_max_concurrent"])
+t = int(inp["clock_t"])
+nsm = {}
+hosts = {}
+L = {}
+for k, v in inp.items():
+    p = k.split()
+    if p[0] == "namespace":
+        a, b = v.split("/")
+        nsm[p[1]] = (int(a), int(b))
+    elif p[0] == "host":
+        a, b = v.split("/")
+        hosts[p[1]] = [int(a), int(b)]
+    elif p[0] == "lane":
+        f = [x.strip() for x in v.split(",")]
+        L[p[1]] = [f[0], int(f[1]), int(f[2]), int(f[3]), int(f[4]), int(f[5])]
+eff = lambda l: max(0, L[l][1] - ((t - L[l][2]) // 300))
+order = sorted(L, key=lambda l: (eff(l), L[l][2], l))
+adm1 = []
+nsact = {}
+for n in nsm:
+    nsact[n] = 0
+used = 0
+w = 0
+for n in sorted(nsm):
+    for l in order:
+        if L[l][0] == n and nsact[n] < nsm[n][0]:
+            adm1.append(l)
+            nsact[n] += 1
+            used += 1
+            w += L[l][3]
+            for h in sorted(hosts):
+                if hosts[h][0] >= L[l][4] and hosts[h][1] >= L[l][5]:
+                    hosts[h][0] -= L[l][4]
+                    hosts[h][1] -= L[l][5]
+                    L[l].append(h)
+                    break
+            break
+adm2 = []
+defer = {}
+placed = {}
+for l in order:
+    if l in adm1:
+        placed[l] = L[l][6]
+        continue
+    n = L[l][0]
+    if used + 1 > slots:
+        defer[l] = "global_slots"
+        continue
+    if nsact[n] + 1 > nsm[n][1]:
+        defer[l] = "namespace_cap"
+        continue
+    hfit = None
+    for h in sorted(hosts):
+        if hosts[h][0] >= L[l][4] and hosts[h][1] >= L[l][5]:
+            hfit = h
+            break
+    if hfit is None:
+        defer[l] = "host_resources"
+        continue
+    if w + L[l][3] > budget:
+        defer[l] = "weight_budget"
+        continue
+    adm2.append(l)
+    nsact[n] += 1
+    used += 1
+    w += L[l][3]
+    placed[l] = hfit
+    hosts[hfit][0] -= L[l][4]
+    hosts[hfit][1] -= L[l][5]
+exp = []
+for l in adm1 + adm2 + [x for x in order if x in defer]:
+    stage = "one" if l in adm1 else "two"
+    exp.append([l, "(%d, %d, %s)" % (eff(l), L[l][2], l), stage, "ADMITTED" if l in placed else "CAPACITY_DEFERRED", placed.get(l, "unplaced"), "none" if l in placed else defer[l]])
+if res != exp:
+    print("MISMATCH results")
+    print("expected:", exp)
+    print("document:", res)
+    sys.exit(1)
+want = [[h, str(hosts[h][0]), str(hosts[h][1])] for h in sorted(hosts)]
+if led != want:
+    print("MISMATCH ledger")
+    print("expected:", want)
+    print("document:", led)
+    sys.exit(1)
+print("P5G-27 vector OK: %d admitted, %d deferred, ledger h-a=%s h-b=%s" % (len(placed), len(defer), hosts["h-a"], hosts["h-b"]))
+'
+```
+
+Exit 0 validates the section's inputs, sort keys, admission order, outcomes,
+placements and residual ledger against the algorithm stated above; exit 1
+prints the computed-versus-documented diff. This checks the specification
+artifact only, not a live scheduler.
+
 ### 1.9.6 Canonical board, prompt and round identities
 
 CT-05 is solely foreman → worker `worker-brief.v1` (Part IV §IV.1). Its `brief_ref`
