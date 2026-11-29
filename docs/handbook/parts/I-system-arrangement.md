@@ -1564,6 +1564,83 @@ Run `python3 -m unittest discover -s tests -p test_p5g24_publication_retry.py -v
 to validate the section, the decision vector and the negative controls; this checks
 the specification artifact only, not a live forge.
 
+#### 1.9.7b Forge credential least privilege lifecycle (P5G-26)
+
+Status: TARGET-UNIMPLEMENTED / UNVERIFIED. This is a design contract for the
+least-privilege forge credential lifecycle across both enrolled providers, not
+evidence that an issuer, broker or live provider exchange is deployed. Source
+baseline `6d469deaed0d4c754d789ec20be26bc6eed74717` pins this repository's
+Part I §1.9.7 GitLab capability lifecycle, the F12 credential-lifecycle flow
+(`docs/handbook/parts/II-flows.md` §2.12), the III.M7 GitHub chapter
+(`docs/handbook/chapters/M7-github.md` §15/§16) and the Part V credential
+settings (`docs/handbook/parts/V-settings.md`); it pins no external forge or
+broker version. The measured provider source version for the GitHub leg is the
+pinned API header `X-GitHub-Api-Version: 2022-11-28` (M7 §16): an unsupported
+version refuses qualification. The GitLab leg keeps the project access tokens
+API operations §1.9.7 already names; this subsection extends that lifecycle with
+the explicit GitHub-App exchange and splits authority into the three publication
+legs below instead of restating it.
+
+Vocabulary is reconciled, not duplicated. Credential states are exactly M7 §16's
+`mint_intent`, `mint_unknown`, `staged`, `active`, `revoke_pending`, `revoked`
+and `expired`; refusal codes are M7 §16's `PROVIDER_MODE_UNSUPPORTED`,
+`CAPABILITY_UNMAPPED` and `PROTECTED_REF_UNSUPPORTED` plus §1.9.7's
+`PROVIDER_CAPABILITY_UNSUPPORTED`; enrollment, mapping and result records stay M7
+§15's `cf.forge-trust.v1`, `cf.forge-mapping.v1` and
+`cf.forge-credential-result.v1`. Nothing here widens §1.9.7's broker-side-only
+rule: forge write tokens never reach a Bunker, and a node holds only a read-only
+credential or an attenuated online-revocable capability (§1.9.7,
+`specs/NODE.md`). The shipped minter (`scripts/github-app-token.py`, M7 S1) and
+the shipped merge-only lander (`scripts/land-node-branch.sh`) are operator-run
+coverage of single exchanges; neither implements the broker-held lifecycle this
+subsection specifies.
+
+| leg | GitHub App scope | GitLab scope | holder |
+|---|---|---|---|
+| clone/fetch | `contents:read` | `read_repository`, Reporter (20) | node runtime credential, read-only |
+| worker-branch push | `contents:write` | `write_repository`, Developer (30) | broker only |
+| protected-main publication | `contents:write` plus a protected-branch rule authorizing only the broker identity | `write_repository`, Developer (30) plus the same broker-only rule | broker only; force-push and bypass-admin disabled |
+
+Actor: The controller-side issuer (M7 §15/§16) owns enrollment verification, mint, renewal and revocation against the provider; the broker (Part I §1.9.3) alone holds write-scope credentials and performs worker-branch push and protected-main publication under the §1.9.7 CAS policy; the Bunker node consumes only the clone/fetch leg or an attenuated capability and cannot mint, widen, rotate or merge protected main; the operator/owner authorizes enrollment, scope reduction and offboarding, with readback required for every state change.
+
+Data shape: The durable credential record is `{operation_id, leg, mapping_generation, credential_ref, provider_credential_id, scope_digest, expires_at, state}`; `leg` is one of the three table rows, `scope_digest` is SHA-256 of the canonical requested scope, and `state` uses only the M7 §16 vocabulary above. Enrollment is a `cf.forge-trust.v1` record committed before issuance; every provider exchange normalizes into `cf.forge-credential-result.v1` carrying the adapter-pinned mapping generation. Secret material is never recorded: references, fingerprints, scopes and expiries only.
+
+Ordering: Seven ordered exchanges, each durably recorded before its successor: (1) enrollment — the issuer verifies the provider/owner binding, key fingerprint and installation scope against the committed record and the mapping reaches ISSUABLE; (2) scope — the request is narrowed to exactly one leg and refused before any provider call when it exceeds the mapping; (3) issue — GitHub `POST /app/installations/{installation_id}/access_tokens` with explicit `repository_ids` and `permissions`, or the §1.9.7 GitLab create, and the returned repositories and permissions must equal the request; (4) verification — an allowed-operation probe, a denied out-of-scope probe and a readback of id, scope and expiry run before activation; (5) renewal — GitHub starts with 300 s headroom, GitLab uses §1.9.7's at-most-one-day expiry and twelve-hour margin, the replacement is verified before the old credential is revoked, and overlap is at most 60 s; (6) expiry — trusted issuer time passing `expires_at` marks the credential `expired`, never falsely provider-revoked; (7) revocation — provider DELETE expecting 204, follow-up metadata reporting revoked or 404 under issuer auth, then a denial probe proving the old authority is denied.
+
+Failure behavior: Provider 401/403/404/409/429/5xx map to AUTH_FAILED/SCOPE_DENIED/BINDING_NOT_FOUND/PROVIDER_CONFLICT/RATE_LIMITED/PROVIDER_UNAVAILABLE (M7 §16); network loss is `ISSUANCE_UNKNOWN`, and only 429/5xx are retryable after lookup and reconciliation — never a blind second mint. A provider that cannot bind the broker-only protected-branch rule returns `PROTECTED_REF_UNSUPPORTED` and never receives a broader token. A lost mint response parks the credential in `mint_unknown`: GitLab reconciles by the unique operation name (§1.9.7); GitHub has no guaranteed token-recovery API, so the issuer waits the provider maximum lifetime or suspends the installation with denial proof before retry. An unmapped provider, token mode or capability returns `PROVIDER_MODE_UNSUPPORTED`/`CAPABILITY_UNMAPPED` before any provider call.
+
+Recovery rule: After any possibly issued exchange, including a crash before its response was journaled, reconcile against the provider and the durable effect ledger before another write. Restore replays the mapping generation and the current revocation set (F15) and never resurrects a recorded-revoked credential. A staged-but-unactivated replacement activates by its fsynced receipt keyed by `operation_id`, never by re-mint. Failed renewal retains the desired policy with the old credential active only while valid and scope unchanged; failed remote revocation stays `revoke_pending` and blocks any takeover that needs denial proof. A denial probe through the broker, not cleanup alone, is the only accepted proof that old authority is dead.
+
+The exchange rows below are the deterministic artifact: each of the seven
+exchanges — provider enrollment, scope, issue, verification, renewal, expiry and
+revocation — is independently checkable against one provider result, one end
+state and one reissue bit. `reissue = 1` only for a reconciled `mint_unknown`;
+a refusal row never reaches the provider. These vectors describe the contract,
+not a production implementation.
+
+| case | exchange | provider_result | end_state | reissue |
+|---|---|---|---|---|
+| enroll_verified | enrollment | installation/account read matches the `cf.forge-trust.v1` record | ISSUABLE | 0 |
+| scope_excess_refused | scope | none; refused before any provider call | CAPABILITY_UNMAPPED | 0 |
+| issue_equal_scope | issue | 201 with repositories and permissions equal to the requested leg scope | active | 0 |
+| protected_rule_refused | issue | provider cannot bind a broker-only protected-branch rule | PROTECTED_REF_UNSUPPORTED | 0 |
+| verify_allowed_and_denied | verification | allowed-operation probe passes; out-of-scope probe denied | active | 0 |
+| renew_overlap | renewal | replacement verified before old expiry | active | 0 |
+| expiry_issuer_time | expiry | none; trusted issuer clock passes `expires_at` | expired | 0 |
+| revoke_confirmed | revocation | 204, then revoked-or-404 under issuer auth | revoked | 0 |
+| mint_unknown_reconciled | issue | lost provider response, classified `ISSUANCE_UNKNOWN` | mint_unknown | 1 |
+
+Validate the artifact and sweep the cited paths (test file
+`tests/test_p5g26_forge_credential_lifecycle.py`):
+
+```sh
+python3 -m unittest discover -s tests -p "test_p5g26*.py"   # validates this section; exit 0 observed
+missing=$(sed -n '/^#### 1\.9\.7b /,/^### 1\.9\.8 /p' docs/handbook/parts/I-system-arrangement.md | grep -oE '(docs|scripts|specs|tests)/[A-Za-z0-9_./-]+' | sort -u | while read -r p; do [ -e "$p" ] || echo "MISSING $p"; done); printf '%s\n' "$missing"; test -z "$missing"
+```
+
+The sweep prints no MISSING lines and exits 0; both checks cover the
+specification artifact only, not a live forge.
+
 ### 1.9.8 Retention and compatibility
 
 Every runtime workspace, evidence object, pending memory commit and backup enters
