@@ -49,6 +49,19 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
+**Status 2026-11-29T16:32Z (board re-measured at `4205515f` — 647 task rows, 1094 events: 275
+complete, 17 in_progress, 5 blocked, 350 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
+membership unchanged.** `CF-049` closed `complete` by verification (rebase-residue row, resolution
+(a) recorded: rebase state absent, HEAD attached `refs/heads/main`, 0 ahead of `origin/main`,
+stale 0-byte board lock removed, `bash tests/selftest.sh` PASS committed as
+`.coding-hermes/evidence/cf049/selftest-2026-11-29-pass.out`; judge run `b4804403` verdict
+`f16c9d80` tier1+tier2 PASS pinned to `318aeb8c`, the evidence-only commit disclosed as
+completion debt in the row note) since the `2026-11-29T14:41Z` paragraph below; the board-close
+commit `4205515f` appended one event, so this paragraph re-anchors the live block per the
+fail-closed probe contract. The eleven open defects read unchanged at `4205515f`: `CF-001`,
+`CF-002`, `CF-004`, `CF-136`, `CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132`
+(`pending`); `CF-110`, `CF-112` (`blocked`).
+
 **Status 2026-11-29T14:41Z (board re-measured at `d46ccc21` — 647 task rows, 1093 events: 274
 complete, 17 in_progress, 5 blocked, 351 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
 membership unchanged.** `CF-554` closed `complete` (the section=80 DispatcherPin arm repaired at
