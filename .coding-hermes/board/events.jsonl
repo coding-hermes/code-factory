@@ -1094,3 +1094,4 @@
 {"id":1091,"timestamp":"2026-11-29T15:59:45Z","event_type":"task_completed","task_id":"CF-049","actor":"foreman","detail":"{\"status\":\"complete\"}"}
 {"id":1092,"timestamp":"2026-11-29T18:43:36Z","event_type":"task_completed","task_id":"CF-232","actor":"foreman","detail":"{\"status\":\"complete\"}"}
 {"id":1093,"timestamp":"2026-11-29T20:39:45Z","event_type":"task_completed","task_id":"CF-545","actor":"foreman","detail":"{\"status\":\"complete\"}"}
+{"id":1094,"timestamp":"2026-11-29T20:54:34Z","event_type":"task_created","task_id":"CF-555","actor":"foreman","detail":"{\"id\":\"CF-555\",\"status\":\"pending\"}"}
