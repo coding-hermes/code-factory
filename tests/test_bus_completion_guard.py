@@ -463,11 +463,15 @@ class BusCompletionGuardTest(Rig):
 
 
 # -------------------------------------------------------------------------------------------
-# AC1 — the dispatcher's completion payload (crier-fleet), pinned by source anchors
+# AC1 — the dispatcher's completion payload (crier-fleet), pinned by source anchors.
+# The anchors are literal pins on the OUT-OF-REPO dispatcher at its real path: when the
+# upstream wording drifts the arm trips loudly by design and is re-pinned to the contract's
+# current wording (CF-554: crier-fleet 8591a25 moved the rule into reply_body()'s docstring
+# and reworded it "NEVER echo" -> "NEVER echoes" while adding the corr_id echo).
 # -------------------------------------------------------------------------------------------
 
 DISPATCHER_ANCHORS = (
-    ("NEVER echo the task body back to the scheduler", "names the CF-131 rule"),
+    ("NEVER echoes the task body back to the scheduler", "names the CF-131 rule"),
     ('"in_reply_to": mid, "agent": agent, "ok": ok,', "carries AC1's identity members"),
     (
         '"seconds": elapsed, "task_len": len(task),',
