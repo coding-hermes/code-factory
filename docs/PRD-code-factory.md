@@ -49,6 +49,17 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
+**Status 2026-11-29T21:16Z (board re-measured at `39a545ba` — 648 task rows, 1097 events: 277
+complete, 17 in_progress, 5 blocked, 349 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
+membership unchanged.** `CF-555` was filed `pending` (P3, reader defect: `scripts/board_read.py
+--next` prints a row whose `deferred` flag is true and whose `defer_review_by` is still future, so
+the deferred, premise-disproved `CF-132` was handed to two consecutive foremen as next work; the
+fix row names `P3B-28` as the eligibility umbrella rather than re-designing it). Filing commit
+`39a545ba` appended one task row and one event, so this paragraph re-anchors the live block.
+The eleven open defects read unchanged at `39a545ba`: `CF-001`, `CF-002`, `CF-004`, `CF-136`,
+`CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132` (`pending`); `CF-110`, `CF-112`
+(`blocked`).
+
 **Status 2026-11-29T21:05Z (board re-measured at `4ec99c85` — 647 task rows, 1096 events: 277
 complete, 17 in_progress, 5 blocked, 348 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
 membership unchanged.** `CF-545` closed `complete` (formatter-only re-wrap of
