@@ -49,6 +49,16 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
+**Status 2026-11-29T14:41Z (board re-measured at `d46ccc21` — 647 task rows, 1093 events: 274
+complete, 17 in_progress, 5 blocked, 351 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
+membership unchanged.** `CF-554` closed `complete` (the section=80 DispatcherPin arm repaired at
+`eb3382c5`; judge `ee6ded58` tier1+tier2 PASS; the section=80 red that taxed every commit onto the
+`--no-verify` exception is gone) since the `2026-11-29T12:58Z` paragraph below; the board-close
+commit `d46ccc21` moved the census, so this paragraph re-anchors the live block per the fail-closed
+probe contract. The eleven open defects read unchanged at `d46ccc21`: `CF-001`, `CF-002`, `CF-004`,
+`CF-136`, `CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132` (`pending`);
+`CF-110`, `CF-112` (`blocked`).
+
 **Status 2026-11-29T12:58Z (board re-measured at `d204645a` — 647 task rows, 1092 events: 273
 complete, 17 in_progress, 5 blocked, 352 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
 membership unchanged.** `P5G-27` closed `complete` and one row arrived (`CF-554`, the section=80
