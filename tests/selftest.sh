@@ -3391,6 +3391,69 @@ else
 fi
 rm -rf "$tmpd"
 
+# CF-121: the snapshot leg grades the PRD status block's row/event counts against the board at
+# the PUBLISHED ref (CF099_REF, default origin/main), not against the tip the acceptance plan
+# freezes — that comparison could not fail. Four arms over private PRD copies: the green
+# direction (counts matching the ref pass), the rows and events mismatch directions (each
+# refused naming both numbers), and the fail-closed direction (an unreadable ref is refused,
+# never skipped). Each red arm asserts its fixture premise first, so a PRD reflow that moves the
+# census phrase cannot silently vacate the arm.
+# ch:trace row=CF-121 spec=docs/handbook/chapters/VIII-5-tests.md wave=none:serial test=tests/selftest.sh::cf099-snapshot-rows-red doc=docs/handbook/chapters/VIII-5-tests.md evidence=tests/selftest.sh::cf099-snapshot-rows-red witness=none:local-hermetic-fixture verdict=none:foreman-runs-gitreins commit=none:worker-commit memory=none:foreman-writes-after-publication
+tmpd=$(mktemp -d)
+snap_ref=origin/main
+snap_rows=$(git -C "$HERE" show "$snap_ref:.coding-hermes/board/tasks.jsonl" | wc -l)
+snap_events=$(git -C "$HERE" show "$snap_ref:.coding-hermes/board/events.jsonl" | wc -l)
+cp "$HERE/docs/PRD-code-factory.md" "$tmpd/prd-match"
+if grep -qF "$snap_rows task rows" "$tmpd/prd-match" && grep -qF "$snap_events events" "$tmpd/prd-match"; then
+  green=$(cd "$HERE" && CF099_PRD="$tmpd/prd-match" bash "$HERE/docs/audits/cf099-prd-drift-probe.sh" 2>&1); green_rc=$?
+  if cf099_grade "$green" "$green_rc" \
+    && printf '%s\n' "$green" | grep -q "prd_rows=$snap_rows prd_events=$snap_events"; then
+    say "  PASS  cf099-snapshot-green — PRD copy matching the published ref passes and the leg read the counts (exit $green_rc)"
+  else
+    say "  FAIL  cf099-snapshot-green — a matching PRD copy did not pass, or the snapshot leg did not read the counts (exit $green_rc): $(printf '%s\n' "$green" | tail -3 | tr '\n' ' ')"; selftest_fail
+  fi
+else
+  say "  FAIL  cf099-snapshot-green — fixture premise lost: the PRD status block no longer states the published ref's counts ($snap_rows rows / $snap_events events)"; selftest_fail
+fi
+stale_rows=$((snap_rows - 1))
+awk -v old="$snap_rows task rows" -v new="$stale_rows task rows" \
+  '{ if (!done && (i = index($0, old))) { $0 = substr($0, 1, i - 1) new substr($0, i + length(old)); done = 1 } print }' \
+  "$tmpd/prd-match" > "$tmpd/prd-stale-rows"
+if grep -qF "$stale_rows task rows" "$tmpd/prd-stale-rows"; then
+  red=$(cd "$HERE" && CF099_PRD="$tmpd/prd-stale-rows" bash "$HERE/docs/audits/cf099-prd-drift-probe.sh" 2>&1); red_rc=$?
+  if ! cf099_grade "$red" "$red_rc" \
+    && printf '%s\n' "$red" | grep -q "^DRIFT: PRD status block says $stale_rows task rows, published ref $snap_ref carries $snap_rows"; then
+    say "  PASS  cf099-snapshot-rows-red — $stale_rows-vs-$snap_rows row drift refused naming both numbers (exit $red_rc)"
+  else
+    say "  FAIL  cf099-snapshot-rows-red — row drift was not refused naming both numbers (exit $red_rc): $(printf '%s\n' "$red" | tail -3 | tr '\n' ' ')"; selftest_fail
+  fi
+else
+  say "  FAIL  cf099-snapshot-rows-red — fixture premise lost: the census substitution did not land"; selftest_fail
+fi
+stale_events=$((snap_events + 1))
+awk -v old="$snap_events events" -v new="$stale_events events" \
+  '{ if (!done && (i = index($0, old))) { $0 = substr($0, 1, i - 1) new substr($0, i + length(old)); done = 1 } print }' \
+  "$tmpd/prd-match" > "$tmpd/prd-stale-events"
+if grep -qF "$stale_events events" "$tmpd/prd-stale-events"; then
+  red=$(cd "$HERE" && CF099_PRD="$tmpd/prd-stale-events" bash "$HERE/docs/audits/cf099-prd-drift-probe.sh" 2>&1); red_rc=$?
+  if ! cf099_grade "$red" "$red_rc" \
+    && printf '%s\n' "$red" | grep -q "^DRIFT: PRD status block says $stale_events events, published ref $snap_ref carries $snap_events"; then
+    say "  PASS  cf099-snapshot-events-red — $stale_events-vs-$snap_events event drift refused naming both numbers (exit $red_rc)"
+  else
+    say "  FAIL  cf099-snapshot-events-red — event drift was not refused naming both numbers (exit $red_rc): $(printf '%s\n' "$red" | tail -3 | tr '\n' ' ')"; selftest_fail
+  fi
+else
+  say "  FAIL  cf099-snapshot-events-red — fixture premise lost: the census substitution did not land"; selftest_fail
+fi
+red=$(cd "$HERE" && CF099_REF=refs/heads/cf099-no-such-ref bash "$HERE/docs/audits/cf099-prd-drift-probe.sh" 2>&1); red_rc=$?
+if ! cf099_grade "$red" "$red_rc" \
+  && printf '%s\n' "$red" | grep -q "^DRIFT: published ref refs/heads/cf099-no-such-ref is not resolvable"; then
+  say "  PASS  cf099-snapshot-ref-red — unreadable published ref refused fail-closed (exit $red_rc)"
+else
+  say "  FAIL  cf099-snapshot-ref-red — an unreadable published ref did not fail closed (exit $red_rc): $(printf '%s\n' "$red" | tail -3 | tr '\n' ' ')"; selftest_fail
+fi
+rm -rf "$tmpd"
+
 say "40. the bunker provisioner fails closed, and its config file is data not code (CF-214)"
 bash -n "$HERE/scripts/bunker-provision.sh" && say "  PASS  bash -n scripts/bunker-provision.sh" || { say "  FAIL  provision syntax"; selftest_fail; }
 bash -n "$HERE/scripts/bunker-crier-connect.sh" && say "  PASS  bash -n scripts/bunker-crier-connect.sh" || { say "  FAIL  crier-connect syntax"; selftest_fail; }

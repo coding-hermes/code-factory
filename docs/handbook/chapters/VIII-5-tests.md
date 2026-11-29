@@ -141,6 +141,21 @@ while a completed row named in the blocker sentence itself still does — graded
 `cf099-drift-blocker-red` fixture, which inserts `CF-099` into the sentence of a private PRD
 copy through the probe's `CF099_PRD` override.
 
+Since CF-121, the cf099 probe's snapshot leg grades the PRD's live status block against the
+board at the published ref (`CF099_REF`, default `origin/main`) instead of the tip the
+acceptance plan freezes: the plan's counts and its tip were written together, so that
+comparison could not fail while the published board moved ahead. Every input the leg cannot
+read fails closed with a named `DRIFT` line — an unresolvable ref, a ref without a board
+snapshot, a status block that states no census — and a count mismatch names both numbers
+(`DRIFT: PRD status block says N task rows, published ref <ref> carries M`). §39 grades this
+with four arms over private PRD copies: `cf099-snapshot-green` (counts matching the ref pass,
+and the `measured:` line proves the leg read them), `cf099-snapshot-rows-red` and
+`cf099-snapshot-events-red` (each mismatch direction refused naming both numbers), and
+`cf099-snapshot-ref-red` (an unreadable ref refused, never skipped); each asserts its fixture
+premise first so a PRD reflow cannot vacate it. The PRD's status block therefore goes stale
+loudly whenever the published board moves, and re-anchoring it is a measurement pass against
+the published ref, not an edit to a historical snapshot.
+
 ## 5. Verification
 
 | Check | Command | Expected | Recorded result |

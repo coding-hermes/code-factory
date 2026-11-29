@@ -49,6 +49,24 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
+**Status 2026-11-29T10:31Z (board re-measured at `ad01040f` — 646 task rows, 1090 events: 272
+complete, 17 in_progress, 5 blocked, 352 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
+membership unchanged.** Ten rows closed `complete` since the `2026-11-27T18:45Z` paragraph below
+(`CF-426`, `CF-543`, `CF-551`, `CF-552`, `CF-553`, `INT-CI-20261128-01`, and the P5G wave rows
+`P5G-23` through `P5G-26`); the three rows that arrived inside the window (`CF-552`, `CF-553`,
+`INT-CI-20261128-01`) all closed `complete` in it. A fresh end-to-end demonstration remains
+unverified; the open defects below prevent claiming the milestone is met.
+The eleven open defects read unchanged at `ad01040f`: `CF-001`, `CF-002`, `CF-004`,
+`CF-136`, `CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132` (`pending`);
+`CF-110`, `CF-112` (`blocked`).
+Leg-adjacent rows outside the blocker list, one clause each: `CF-365` (in_progress on the board)
+calls for a directive-leg probe: one scheduler dispatch consumed by the node bus worker
+`--once`; its current execution status was not verified here. `CF-347` (blocked) is the node
+credential-law spec gap and stops none of the four legs. `CF-121` re-anchored this block to the
+published ref: `docs/audits/cf099-prd-drift-probe.sh` now grades the census this paragraph
+states against the board at `origin/main` (its `CF099_REF` override names another ref), so the
+present-tense counts above go stale loudly instead of silently.
+
 **Status 2026-11-27T18:45Z (board re-measured at `34fb1aa7` — 643 task rows, 1073 events: 262
 complete, 17 in_progress, 5 blocked, 359 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
 membership unchanged, one leg-adjacent probe now in flight.** Thirty rows closed `complete` since
