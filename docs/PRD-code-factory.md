@@ -49,6 +49,17 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
+**Status 2026-11-29T19:00Z (board re-measured at `3e242b2a` — 647 task rows, 1095 events: 276
+complete, 17 in_progress, 5 blocked, 349 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
+membership unchanged.** `CF-232` closed `complete` (docs correction: the foreman runs on the
+project bunker node, not the control host — `AGENTS.md` and `specs/FLEET-MEMORY.md` corrected;
+judge run `f2809b67` verdict `3509e6b7` PASS DEGRADED at the graded tip `561e89d6`, re-graded by
+`task complete` as run `41dcc5c2` verdict `2b39910b` PASS, and its own board-close commit
+`3e242b2a` appended the event that this paragraph re-anchors).
+The eleven open defects read unchanged at `3e242b2a`: `CF-001`, `CF-002`, `CF-004`, `CF-136`,
+`CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132` (`pending`); `CF-110`, `CF-112`
+(`blocked`).
+
 **Status 2026-11-29T16:32Z (board re-measured at `4205515f` — 647 task rows, 1094 events: 275
 complete, 17 in_progress, 5 blocked, 350 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
 membership unchanged.** `CF-049` closed `complete` by verification (rebase-residue row, resolution
