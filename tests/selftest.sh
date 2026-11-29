@@ -3448,6 +3448,17 @@ else
   say "  FAIL  bootstrap network contract table no longer validates (P5G-21)"; selftest_fail
 fi
 
+# ch:trace row=CF-553 spec=docs/handbook/chapters/M1-provisioning.md#iiim1s6 wave=none:sync-lane-inline test=tests/test_p5g20_provisioning_lifecycle.py doc=docs/handbook/chapters/M1-provisioning.md evidence=tests/test_p5g20_provisioning_lifecycle.py::TestP5G20Section::test_five_labelled_lines_present_exactly_once witness=none:offline-deterministic-vector-no-live-node verdict=none:foreman-will-run-gitreins commit=none:worker-commit memory=none:foreman-close
+# CF-553: the S6 provisioning-lifecycle acceptance arms must parse exactly the III.M1.S6
+# span, bounded at the next sibling '### ' heading — not the next '## ' chapter section,
+# which leaked S7/S8 into the span and double-counted every facet label. This arm keeps
+# the boundary (and the five-labels-exactly-once check) reachable from the repo gate.
+if PYTHONDONTWRITEBYTECODE=1 python3 -B "$HERE/tests/test_p5g20_provisioning_lifecycle.py" >/dev/null 2>&1; then
+  say "  PASS  provisioning lifecycle checks bind to the exact III.M1.S6 span (CF-553)"
+else
+  say "  FAIL  provisioning lifecycle checks leak sibling sections into III.M1.S6 (CF-553)"; selftest_fail
+fi
+
 # ch:trace row=CF-253 spec=docs/handbook/chapters/M2-dispatch.md#iiim2s3--result-attribution-cf-133 test=tests/cf253_stall_witness.py doc=docs/handbook/chapters/M2-dispatch.md evidence=tests/cf253_stall_witness.py:arm_silent_socket witness=none:local-fixture verdict=none:foreman-will-run-gitreins commit=none:worker-commit memory=none:foreman-close
 # CF-253: this gate is pytest-free (CI installs go and ruff only), so the arm runs the
 # plain-python witness. tests/test_cf253_harness_stall_bound.py pins the same behaviour
