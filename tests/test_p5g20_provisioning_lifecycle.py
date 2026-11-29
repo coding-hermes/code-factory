@@ -98,7 +98,11 @@ def section_text() -> str:
     assert start is not None, f"section header not found: {SECTION_HEADER}"
     end = len(lines)
     for j in range(start + 1, len(lines)):
-        if lines[j].startswith("## "):
+        # S6 is a '### ' subsection: the span ends at the next sibling
+        # section heading ('### ' level), not at the next '## ' top-level
+        # chapter section — sibling sections (S7, S8, ...) share the same
+        # '## ' parent and must not leak into this section's checks.
+        if lines[j].startswith("### "):
             end = j
             break
     return "\n".join(lines[start:end])
