@@ -16,10 +16,12 @@ must not require a change in those repos unless the board row says so.
 
 ## The model in one paragraph
 
-A Hermes foreman on the control host designs work; the scheduler decides whose turn it is; crier
-carries the directive as a message; a node — one bunker agent, one repo, one harness — executes
-it and returns evidence; the foreman verifies the evidence on the control host. Compute is the
-constraint, tokens are not, so work is moved to nodes rather than queued on this box.
+A Hermes foreman on the node — the project's bunker — designs the work there; the control host runs
+the scheduler (which decides whose turn it is), crier, DuckBrain and the board. Crier carries the
+directive as a message; a node — one bunker agent, one repo, one harness — executes it and returns
+evidence; the foreman verifies the returned evidence on the node, and the control host records the
+run and re-checks the returned artifact digests. Compute is the constraint, tokens are not, so
+work is moved to nodes rather than queued on this box.
 
 ## Rules
 

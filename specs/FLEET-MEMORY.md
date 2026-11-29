@@ -82,7 +82,7 @@ The index must be safe to read from a machine that is not entitled to the projec
 
 ### R3 — the weekly rollup (shared `factory` namespace)
 
-Written by the **foreman on the control host**, once per project per week, after the week closes.
+Written by the **foreman on the node**, once per project per week, after the week closes.
 
     key:  /factory/<project>/<YYYY-Www>/_rollup
     domain: concept
@@ -96,7 +96,7 @@ records for its week is a defect (see §7).
 | writer | writes | when | namespace |
 |---|---|---|---|
 | node-bus-worker (`scripts/node-bus-worker.py`) | R1, then R2 | end of every run, success **or** failure | project, then `factory` |
-| foreman on the control host | R3 | weekly, after the window closes | `factory` |
+| foreman on the node | R3 | weekly, after the window closes | `factory` |
 | scheduler | nothing | — | — |
 
 A run that fails before producing an outcome still writes both records with `outcome: FAIL` and the
