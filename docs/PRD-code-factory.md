@@ -49,9 +49,9 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
-**Status 2026-11-30T00:56Z (board re-measured at `eef714c1` plus the CF-556 filing committed here — 650
-task rows, 1103 events: 278 complete, 17 in_progress, 5 blocked, 350 pending; 0 duplicate ids, 0
-malformed lines): NOT MET, membership unchanged.** `INT-CI-20261129-01` classified the hosted
+**Status 2026-11-30T00:56Z (board re-measured at `eef714c1` plus the CF-556 filing committed here:
+650 task rows, 1103 events: 278 complete, 17 in_progress, 5 blocked, 350 pending; 0 duplicate ids,
+0 malformed lines): NOT MET, membership unchanged.** `INT-CI-20261129-01` classified the hosted
 selftest failures this evening as one class: `§39 cf099-drift` grades the live status block's census
 against the board at the published ref, and every board commit that appends a row or an event moves
 the ref without re-anchoring the block. Run `46310989518` failed at `39a545ba` (block 647/1096, ref
