@@ -28,6 +28,7 @@ import json
 import pathlib
 import subprocess
 import sys
+from datetime import date
 
 BOARD = ".coding-hermes/board/tasks.jsonl"
 TERMINAL = {
@@ -82,13 +83,44 @@ def load(root: pathlib.Path) -> tuple[list[dict], str]:
     return [], "none"
 
 
-def workable(rows: list[dict]) -> list[dict]:
+def deferral_holds(row: dict, today: date | None = None) -> bool:
+    """True while an active deferral keeps a row out of the dispatch pool.
+
+    A row carries `deferred: true` plus a `defer_review_by` date (handbook
+    III.M4.S1: deferred is an *incomplete* state, so it must never surface as
+    dispatchable work). The row re-admits once the review date has passed;
+    an absent (or unparseable) review date means the deferral is active
+    indefinitely, so the row stays held rather than being silently admitted.
+    """
+    flag = row.get("deferred")
+    if not (flag is True or str(flag).strip().lower() == "true"):
+        return False
+    raw = str(row.get("defer_review_by") or "").strip()
+    if not raw:
+        return True
+    if today is None:
+        today = date.today()
+    try:
+        review = date.fromisoformat(raw)
+    except ValueError:
+        return True
+    return review > today
+
+
+def eligibility(
+    rows: list[dict], today: date | None = None
+) -> tuple[list[dict], list[dict]]:
+    """Split pending rows into (dispatchable, held-by-active-deferral)."""
     done = {
         str(r.get("id")) for r in rows if str(r.get("status", "")).lower() in TERMINAL
     }
-    out = []
+    out: list[dict] = []
+    held: list[dict] = []
     for r in rows:
         if str(r.get("status", "")).lower() != "pending":
+            continue
+        if deferral_holds(r, today):
+            held.append(r)
             continue
         deps = r.get("depends_on") or r.get("depends") or []
         if isinstance(deps, str):
@@ -97,8 +129,17 @@ def workable(rows: list[dict]) -> list[dict]:
             continue
         out.append(r)
     order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
-    out.sort(key=lambda r: (order.get(str(r.get("priority", "")), 9), str(r.get("id"))))
-    return out
+
+    def key(r: dict):
+        return (order.get(str(r.get("priority", "")), 9), str(r.get("id")))
+
+    out.sort(key=key)
+    held.sort(key=key)
+    return out, held
+
+
+def workable(rows: list[dict], today: date | None = None) -> list[dict]:
+    return eligibility(rows, today)[0]
 
 
 def main() -> int:
@@ -133,10 +174,15 @@ def main() -> int:
     counts: dict[str, int] = {}
     for r in rows:
         counts[str(r.get("status"))] = counts.get(str(r.get("status")), 0) + 1
-    nxt = workable(rows)
+    nxt, held = eligibility(rows)
     print(f"board source : {source}   ({len(rows)} rows)")
     print("status       : " + "  ".join(f"{k}={v}" for k, v in sorted(counts.items())))
     print(f"dispatchable : {len(nxt)} pending rows with satisfied dependencies")
+    print(
+        f"deferred     : deferred={len(held)}"
+        f"  (pending rows held by an active deferral — review date future,"
+        f" absent, or unparseable)"
+    )
     for r in nxt[: a.next]:
         print(
             f"  {r.get('id'):<10} {str(r.get('priority')):<3} {str(r.get('title', ''))[:90]}"

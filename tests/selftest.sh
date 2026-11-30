@@ -797,6 +797,18 @@ else
   say "  FAIL  missing dependency was not surfaced"; selftest_fail
 fi
 
+# ch:trace row=CF-555 spec=docs/handbook/chapters/M4-board.md#iiim4s1 wave=none:sync-lane-inline test=tests/test_board_read_deferral.py doc=docs/handbook/chapters/M4-board.md evidence=tests/test_board_read_deferral.py::TestActiveDeferralExclusion::test_only_unexpired_deferrals_are_excluded witness=none:deterministic-fixtures-no-live-board verdict=none:foreman-will-run-gitreins commit=none:worker-commit memory=none:foreman-close
+# CF-555: the board reader must hold active deferrals out of the dispatch pool.
+# Handbook III.M4.S1: deferred is an INCOMPLETE state. The fixtures are
+# deterministic (fixed `today`), so the arm does not depend on the live board;
+# the future-deferred fixture is the CF-132 shape measured at 4ec99c85 —
+# removing the deferral filter from scripts/board_read.py turns this arm red.
+if PYTHONDONTWRITEBYTECODE=1 python3 -B "$HERE/tests/test_board_read_deferral.py" >/dev/null 2>&1; then
+  say "  PASS  CF-555 board reader holds active deferrals out of the dispatch pool (tests/test_board_read_deferral.py)"
+else
+  say "  FAIL  CF-555 deferred rows leaked into board_read.workable()"; selftest_fail
+fi
+
 say "9. every prompt file the README relies on exists"
 # The README's lane section names prompts/<name>.md files and the loaders copy them into the
 # scheduler. A rename that misses one side leaves a lane loading a prompt that is not shipped.
