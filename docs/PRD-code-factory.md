@@ -49,6 +49,14 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
+**Status 2026-11-30T02:12Z (board re-measured at `1ca7f66c` — 650 task rows, 1104 events: 279 complete, 17 in_progress, 5 blocked, 349 pending; 0 duplicate ids,
+0 malformed lines): NOT MET, membership unchanged.** The CF-555 close landed in `1ca7f66c` (row `complete` at worker commit `ba0674b7`, judge run `ffd4fa3c`
+overall PASS; the task-complete re-grade `992d93bb` passed at the same tip with a degraded pass class — disclosed in the row note). The close event moved
+the board from 1103 to 1104 events; this paragraph re-anchors the live block ahead of the CF-556 write-path fix.
+The eleven open defects read unchanged at `1ca7f66c`: `CF-001`, `CF-002`, `CF-004`,
+`CF-136`, `CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132` (`pending`);
+`CF-110`, `CF-112` (`blocked`).
+
 **Status 2026-11-30T00:56Z (board re-measured at `eef714c1` plus the CF-556 filing committed here:
 650 task rows, 1103 events: 278 complete, 17 in_progress, 5 blocked, 350 pending; 0 duplicate ids,
 0 malformed lines): NOT MET, membership unchanged.** `INT-CI-20261129-01` classified the hosted
