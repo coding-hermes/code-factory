@@ -49,18 +49,20 @@ One project (crier), one node, one directive that travelled over crier and reach
 gateway, one commit produced there, one artifact digest verified back on the control host, and a
 recorded FAIL when the gate is made to fail.
 
-**Status 2026-11-30T00:47Z (board re-measured at `ca349244` — 649 task rows, 1102 events: 278
-complete, 17 in_progress, 5 blocked, 349 pending; 0 duplicate ids, 0 malformed lines): NOT MET,
-membership unchanged.** `INT-CI-20261129-01` classified the two hosted selftest failures this
-evening as one class: `§39 cf099-drift` grades the live status block's census against the board at
-the published ref, and every board commit that appends a row or an event moves the ref without
-re-anchoring the block. Run `46310989518` failed at `39a545ba` (block 647/1096, ref 648/1097 — the
-CF-555 filing) and run `46323400476` failed at `406a6fa3` (block 648/1097, ref 649/1101 — the
-CF-458 closeout note, the owner-brew annotation, the INT-CI filing and the owner-rulings commit
-all landed unanchored). Commit `c1474529` re-anchored the block and run `46327631887` is the exact
-green successor on that head; the classifier row's closeout event landed in `ca349244`, whose
-board this paragraph re-anchors.
-The eleven open defects read unchanged at `ca349244`: `CF-001`, `CF-002`, `CF-004`,
+**Status 2026-11-30T00:56Z (board re-measured at `eef714c1` plus the CF-556 filing committed here — 650
+task rows, 1103 events: 278 complete, 17 in_progress, 5 blocked, 350 pending; 0 duplicate ids, 0
+malformed lines): NOT MET, membership unchanged.** `INT-CI-20261129-01` classified the hosted
+selftest failures this evening as one class: `§39 cf099-drift` grades the live status block's census
+against the board at the published ref, and every board commit that appends a row or an event moves
+the ref without re-anchoring the block. Run `46310989518` failed at `39a545ba` (block 647/1096, ref
+648/1097 — the CF-555 filing), run `46323400476` failed at `406a6fa3` (block 648/1097, ref
+649/1101 — four board commits landed unanchored), and run `46330030614` failed at `ca349244` (the
+classifier closeout event). Commit `c1474529` re-anchored the block and run `46327631887` is the
+exact green successor on that head; the classifier row's closeout event landed in `ca349244` and
+the full re-anchor is `eef714c1` (run `46330936123` green). `CF-556` was filed `pending` (P3,
+chore): the write path must own the re-anchor, not a follow-up commit; this paragraph is that
+filing's anchor.
+The eleven open defects read unchanged at `eef714c1`: `CF-001`, `CF-002`, `CF-004`,
 `CF-136`, `CF-137`, `CF-138`, `CF-139` (`in_progress`); `CF-080`, `CF-132` (`pending`);
 `CF-110`, `CF-112` (`blocked`).
 
