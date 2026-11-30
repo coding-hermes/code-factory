@@ -1099,3 +1099,4 @@
 {"id":1096,"timestamp":"2026-11-29T23:25:13Z","event_type":"task_updated","task_id":"CF-120","actor":"owner-rulings-apply","detail":"rulings-apply:CF-120 OWNER RULING 2026-11-29 annotation appended; status pending->pending"}
 {"id":1097,"timestamp":"2026-11-29T23:25:14Z","event_type":"task_updated","task_id":"CF-053","actor":"owner-rulings-apply","detail":"rulings-apply:CF-053 OWNER RULING 2026-11-29 annotation appended; status in_progress->in_progress"}
 {"id":1098,"timestamp":"2026-11-29T23:25:15Z","event_type":"task_updated","task_id":"CF-148","actor":"owner-rulings-apply","detail":"rulings-apply:CF-148 OWNER RULING 2026-11-29 annotation appended; status pending->pending"}
+{"id":1099,"timestamp":"2026-11-30T00:20:26Z","event_type":"task_completed","task_id":"INT-CI-20261129-01","actor":"foreman","detail":"{\"status\":\"complete\"}"}
