@@ -49,3 +49,6 @@ docs/handbook/_panel/
 
 # per-tick foreman wave scratch (generated helpers + captured output; never reviewed)
 waves/
+
+# build-loop driver scratch (the CF-53 rip driver writes pause/restore helpers here)
+.build-loop/
