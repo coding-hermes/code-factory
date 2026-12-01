@@ -876,10 +876,13 @@ or a platform outage degrades delivery, never the tick — the attempt still set
 records its outcome (§15, §19).
 
 Evidence and limits. The deliver law itself is shipped control-host code, not a promise: the
-scheduler carries the project's `deliver` / `deliver_mode` row fields into
-`internal/scheduler/deliver.go` (`resolveDeliverMode`, `deliverOutputWithMode`; `link` mode
-posts one per-tick permalink, SCHED-GAP-1607). What this chapter does not quote is a bunker
-lane's own delivery transcript: the bunker half of the profile is spec law (the target checks
+scheduler carries the project's `deliver` / `deliver_mode` row fields. Its enforcement lives in a
+different repository — the coding-hermes scheduler's source tree, module path
+`internal/scheduler/deliver.go` (functions `resolveDeliverMode`, `deliverOutputWithMode`; `link`
+mode posts one per-tick permalink, SCHED-GAP-1607) — named in words because this handbook's
+locator checker resolves against this tree only, and that file is not in it. What this chapter
+does not quote is a bunker lane's own delivery transcript: the bunker half of the profile is
+spec law (the target checks
 M13-1 through M13-5 stay as written there, the M13 chat-gateways chapter pins spec §7 to
 those ids), and the scheduler-only case is the standing behavior of every lane that
 carries no gateway — M13-5 is exactly that behavior, still NOT-RUN as a formal check
