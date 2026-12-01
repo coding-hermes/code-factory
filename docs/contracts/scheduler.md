@@ -8,8 +8,8 @@ repo's nodes produce (`docs/REPOSITORIES.md`, `scheduler` row).
 
 ## Routes or commands
 
-HTTP API, default listen `127.0.0.1:9090` (`cmd/schedulerd/main.go:101`; override
-`SCHEDULER_LISTEN`/`--listen`). Route table registered in `internal/api/server.go:293-394`
+HTTP API, default listen `127.0.0.1:9090` (`cmd/schedulerd/main.go:106`; override
+`SCHEDULER_LISTEN`/`--listen`). Route table registered in `internal/api/server.go:293-382`
 (`Handler()`): `/api/v1/health`, `/api/v1/live`, `/api/v1/status`, `/api/v1/config`,
 `/api/v1/projects` + `/api/v1/projects/{name}` (PUT, full object), `/api/v1/wakes`,
 `/api/v1/hooks[/{id}|/plan|/reload]`, `/api/v1/lanes[/tree]`, `/api/v1/links[...]`,
@@ -21,13 +21,13 @@ HTTP API, default listen `127.0.0.1:9090` (`cmd/schedulerd/main.go:101`; overrid
 
 ## Auth
 
-Mutation gate, not a login system (`internal/api/auth.go:16-38`, SCHED-GAP-1602): reads are
+Mutation gate, not a login system (`internal/api/auth.go:14-57`, SCHED-GAP-1602): reads are
 open; every mutating route requires ONE shared operator credential, accepted as HTTP Basic,
-`Authorization: Bearer <token>`, or the raw `X-Operator-Token` header (`auth.go:66-83`).
+`Authorization: Bearer <token>`, or the raw `X-Operator-Token` header (`auth.go:138-148, 187-204`).
 Credential sources here: `SCHEDULER_OPERATOR_TOKEN`, or read from schedulerd's
-`/proc/<pid>/environ` (`scripts/configure_family.py:145-162`; `scripts/add_family_lanes.py:37-56,
+`/proc/<pid>/environ` (`scripts/configure_family.py:146-166`; `scripts/add_family_lanes.py:37-56,
 79` sends `Authorization: Bearer`). Fail-closed: no configured credential ⇒ mutations refused
-503 before any handler runs (`internal/api/auth_gate.go:11-14, 52`). Every decision writes an
+503 before any handler runs (`internal/api/auth_gate.go:10-14, 52`). Every decision writes an
 `api.auth` events row (allowed INFO, refusals MEDIUM).
 
 ## Failure codes
@@ -36,18 +36,18 @@ Credential sources here: `SCHEDULER_OPERATOR_TOKEN`, or read from schedulerd's
 - `405` non-GET on GET-only reads (e.g. `server.go`, `health` handler).
 - `401` missing/invalid operator credential on a mutation, with `X-Operator-Auth: required`
   and (basic mode) `WWW-Authenticate: Basic realm="scheduler operator"`
-  (`internal/api/auth_gate.go:74-85`; writer `internal/api/auth.go:214-220`).
-- `503` authOff fail-closed misconfiguration arm (`internal/api/auth_gate.go:52`).
+  (`internal/api/auth_gate.go:77-86`; writer `internal/api/auth.go:214-220`).
+- `503` authOff fail-closed misconfiguration arm (`internal/api/auth_gate.go:52, 79-83`).
 - `504` a heavy read that outlives its per-request deadline, naming the stalled helper
-  (`internal/api/server.go:393`).
+  (`internal/api/server_helpers.go:157-183`).
 - `500` with the error text on store failure (`internal/api/gateway_errors.go:56-58`).
-- Auth outcome vocabulary in audit rows (SCHED-GAP-1619, `internal/api/auth.go:76-82`):
+- Auth outcome vocabulary in audit rows (SCHED-GAP-1619, `internal/api/auth.go:73-82`):
   `allowed`, `refused-unauthenticated`, `refused-bad-credential`, `refused-no-credential`.
 
 ## Result handling (the half this repo's envelope must satisfy)
 
 - Correlation order: `in_reply_to` first, then `corr_id`, then the original dispatch echoed
-  inside `task` (string or object) — `internal/scheduler/dispatch_leg.go:689-725`
+  inside `task` (string or object) — `internal/scheduler/dispatch_leg.go:693-729`
   (`correlateDispatchReply`).
 - Verdict: boolean `ok` is the verdict; `status` (`completed`/`failed`/`refused`) is validated
   against it, never read instead of it (CF-355). `ok:true` with status absent or `completed`
@@ -57,33 +57,40 @@ Credential sources here: `SCHEDULER_OPERATOR_TOKEN`, or read from schedulerd's
   a named refusal; no boolean `ok`: `completed` is refused (completed requires `ok:true`),
   `failed`/`refused` is a FAIL with the reason, anything else is refused — absence never
   reads as success; the node's own words reach the tick via `reply_b64` (reply text below) —
-  `dispatch_leg.go:742-776` (`dispatchReplyVerdict`, `dispatchReplyStatuses`).
+  `dispatch_leg.go:731-776` (`dispatchReplyVerdict`, `dispatchReplyStatuses`).
 - Reply text: `reply_b64` decoded first, then `reply`/`answer`/`text`/`message`/`output`,
-  else the whole payload as JSON — `dispatch_leg.go:761-786` (`dispatchReplyText`).
+  else the whole payload as JSON — `dispatch_leg.go:805-817` (`dispatchReplyText`).
 - Expiry sentence: `no correlated reply for corr=<corr> (message=<id>) within <budget>` —
   `dispatch_leg.go:390`.
 
 ## Failure/contract source
 
-- Routes: `internal/api/server.go:293-394`.
+- Routes: `internal/api/server.go:293-382`.
 - Auth: `internal/api/auth.go` (SCHED-GAP-1602) + `internal/api/auth_gate.go` (SCHED-GAP-1602/1619).
-- Result handling: `internal/scheduler/dispatch_leg.go:380-470, 689-786`.
+- Result handling: `internal/scheduler/dispatch_leg.go:380-504, 693-839`.
 
 ## Code-factory dependents
 
-- `scripts/configure_family.py:49` (API base `http://127.0.0.1:9090`), `:145-162` (operator
-  token from env or `/proc/<pid>/environ`), `:358` (POST `/api/v1/projects`), `:370`
+- `scripts/configure_family.py:52` (API base `http://127.0.0.1:9090`), `:146-166` (operator
+  token from env or `/proc/<pid>/environ`), `:361` (POST `/api/v1/projects`), `:373`
   (PUT `/api/v1/projects/<name>`).
 - `scripts/add_family_lanes.py:12` (same default API base), `:102` (project path),
-  `:163-185` (GET project / POST `/api/v1/projects` with Bearer token).
+  `:160-184` (GET project / POST `/api/v1/projects` with Bearer token).
 - `specs/ENVELOPE.md` §Result, §ok is the verdict, §Correlation semantics — the scheduler's
   reading of `ok`, `in_reply_to`, `corr_id` and `reply_b64` is the envelope's consumer side.
 
 ## Measured against
 
 `~/coding-hermes-scheduler/coding-herms-scheduler` (repo `coding-hermes/scheduler`),
-commit `f5fbe321b00a5bda2bc627236ad06497c990bd28` (2026-11-22 11:26:45 -0500). Measured
-2026-11-22.
+origin/main at `9c9f0fa289ac9d5ae7894553ba83b1bb1b629edb` (commit date 2026-11-30
+04:45:31 -0500). CF-536 re-derived every scheduler citation on this page at that tip;
+the previous stamp (`f5fbe321b00a5bda2bc627236ad06497c990bd28`, measured 2026-11-22)
+predated the CF-355 verdict-mapping landing, so its `dispatch_leg.go` line numbers were
+stale.
+
+measured against 444d24341fe32a59f517783ff6ba38f02620f63a on 2026-12-01 (UTC); the
+scheduler files defining every citation on this page are byte-identical between
+9c9f0fa (2026-11-30) and this tip.
 
 Handbook mapping: evidence for I.5 (contract register) and I.9 (services described only from
 the client side) per `docs/handbook/OUTLINE.md:46,50-52`.
