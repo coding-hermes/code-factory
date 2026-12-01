@@ -1108,3 +1108,5 @@
 {"id":1105,"timestamp":"2026-11-30T12:35:27Z","event_type":"task_updated","task_id":"CF-540","actor":"foreman","detail":"{\"status\":\"in_progress\"}"}
 {"id":1106,"timestamp":"2026-12-01T07:10:16Z","event_type":"task_completed","task_id":"CF-532","actor":"foreman","detail":"{\"status\":\"complete\"}"}
 {"id":1107,"timestamp":"2026-12-01T08:34:36Z","event_type":"task_created","task_id":"CF-557","actor":"foreman","detail":"{\"id\":\"CF-557\",\"status\":\"pending\"}"}
+{"id":1108,"timestamp":"2026-12-01T09:55:05Z","event_type":"task_completed","task_id":"CF-531","actor":"foreman","detail":"{\"status\":\"complete\",\"evidence_run_id\":\"c36a20b0\"}"}
+{"id":1109,"timestamp":"2026-12-01T09:56:48Z","event_type":"task_created","task_id":"CF-558","actor":"foreman","detail":"{\"id\":\"CF-558\",\"status\":\"pending\"}"}
