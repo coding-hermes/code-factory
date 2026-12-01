@@ -840,6 +840,51 @@ Before and after values that *are* evidenced (before = the values the external p
 
 The table is the falsifiable part of the change: it is what a test can compare (`tests/test_cooldown_policy.py` asserts the projection equals `policy_for_lane` for six lanes), and the rows are quoted from the external file rather than reconstructed. The `code-factory-ops` row is deliberately not a cadence: `role_for_lane` refuses a suffix with no entry in `ROLE_POLICY`, so the policy does not own that lane and the handbook says so rather than inventing a number for it. What remains an evidence gap is narrower than "no before/after": the historical 19-lane set as it stood on 2026-11-03, and the subsequent per-lane write-back of the projection, are not recorded in tracked history. The primary lane is the one whose cadence actually narrowed (7200 → 1800); the documentation, PM-family and dogfood lanes were already at or inside their role cadence, and the policy now bounds them rather than changing them.
 
+## 21. Bunker lane delivery profile (M13 chat gateways)
+
+The design authority is the chat-gateway spec, `specs/M13-chat-gateways.md`; the rendered
+chapter is M13. This section records the **scheduler half** of that profile: what a bunker
+lane's tick does with, and without, a delivery target. It changes no admission, dispatch or
+settlement rule (§2, §15): a bunker lane runs the same tick chain as a control-host lane, and
+chat delivery rides the settled outcome, never the other way round.
+
+| Lane shape | Scheduler project row | What a tick does |
+|---|---|---|
+| scheduler-only bunker lane | no chat gateway on the bunker (`platforms` empty in its own `~/.hermes/config.yaml`) | completes and settles exactly as any control-host lane; no admission, dispatch or settlement step reads a chat configuration |
+| bunker lane with a delivery target | `deliver: telegram:-1003310984808:196286`, `deliver_mode: link` | every tick attempt delivers its report link into thread `196286` of chat `-1003310984808` — on success and on failure alike |
+
+**Scheduler-only case — no chat dependency.** Law: M13-chat-gateways.md R3 (`specs/M13-chat-gateways.md`
+§2). A bunker with no gateways configured remains a fully valid lane; chat delivery never gates
+task acceptance and the Crier boundary (M10) is unchanged. To the scheduler this is not a
+special mode: an empty `platforms` block is simply a lane whose report has only the scheduler's
+own record as a destination (§3 `execution_projections`), which is how every live lane runs
+today (M13 §2).
+
+**Delivering case — the same report law as a control-host lane.** Law: M13-chat-gateways.md R4.
+When a bunker lane's scheduler project row carries a delivery target — `deliver:
+telegram:<chat_id>:<thread_id>` with `deliver_mode: link` (owner ruling 2026-11-16: link mode,
+into this thread) — every tick attempt delivers its report link to that thread, success or
+failure, exactly as control-host lanes do. This section **is** that deliver law applied to a
+bunker lane's row; the field pair already exists on scheduler project rows, so there is no
+schema change and no bunker-specific delivery path. The worked example is chat
+`-1003310984808`, thread `196286`. The target is a chat and thread id, not a credential: bot
+tokens stay on the bunker by reference, and no token bytes enter the scheduler row or this
+chapter (M13 R2).
+
+One rule covers both shapes: delivery is a report-side effect of an attempt. A missing gateway
+or a platform outage degrades delivery, never the tick — the attempt still settles and still
+records its outcome (§15, §19).
+
+Evidence and limits. The deliver law itself is shipped control-host code, not a promise: the
+scheduler carries the project's `deliver` / `deliver_mode` row fields into
+`internal/scheduler/deliver.go` (`resolveDeliverMode`, `deliverOutputWithMode`; `link` mode
+posts one per-tick permalink, SCHED-GAP-1607). What this chapter does not quote is a bunker
+lane's own delivery transcript: the bunker half of the profile is spec law (the target checks
+M13-1 through M13-5 stay as written there, the M13 chat-gateways chapter pins spec §7 to
+those ids), and the scheduler-only case is the standing behavior of every lane that
+carries no gateway — M13-5 is exactly that behavior, still NOT-RUN as a formal check
+(the M13 chapter records its last run, and it is not on a bunker).
+
 ## RED field count: 5 (§9 log inventory 2 of 382 sites — the remaining 380 are the named RED, not a "sample"; §3 S1 grep-level (`tick_process`/`packer_select`/`namespace_alloc` not line-by-line — `noop_pacing.go`/`packer_select.go:385-400`/`spawn.go` ARE read); §5 the auxiliary-flag reader/precedence not re-verified per flag (the consequence column is now filled); S4 per-route contract not written — B18; S3 write authorities/recovery queries not written — B17)
 
 ## FLIGHT DATA FILE - M9 SCHEDULER
