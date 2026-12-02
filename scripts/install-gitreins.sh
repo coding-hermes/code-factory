@@ -80,9 +80,21 @@ check() {
   py=$(command -v python3) && ok "python3" "$("$py" --version 2>&1)" \
     || { bad "python3" "absent — gitreins is a python package"; return 1; }
 
-  pip=$("$py" -m pip --version 2>/dev/null | head -1) \
-    && ok "pip" "${pip:-present}" \
-    || bad "pip" "python3 -m pip is unavailable — run 'python3 -m ensurepip --user'"
+  # The installer never pip-installs with the parent python: apply() creates a venv and uses
+  # $VENV/bin/python -m pip, which `python3 -m venv` bootstraps from the parent's ensurepip.
+  # Demanding a pip MODULE in the parent false-reds python-build-standalone toolchains (pip is
+  # not installed as a module, ensurepip is bundled) on hosts where the install path succeeds.
+  # Measure the capability that matters: the venv's pip when the venv exists, else the parent's
+  # ensurepip; fail only when neither can provision the install venv (CF-559).
+  if [ -x "$VENV/bin/python" ] \
+    && pip=$("$VENV/bin/python" -m pip --version 2>/dev/null | head -1) \
+    && [ -n "$pip" ]; then
+    ok "pip" "venv pip present (${pip})"
+  elif ep=$("$py" -m ensurepip --version 2>/dev/null | tail -1) && [ -n "$ep" ]; then
+    ok "pip" "parent ensurepip ${ep:-present} — --apply bootstraps the venv's own pip from it"
+  else
+    bad "pip" "no pip in $VENV and python3 -m ensurepip is unavailable — the install venv cannot be provisioned; install a python3 with ensurepip"
+  fi
 
   if inst=$(installed); then ver="${inst% *}"; src="${inst##* }"; else ver=""; src=""; fi
   if [ -z "$ver" ]; then
