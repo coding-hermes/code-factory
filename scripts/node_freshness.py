@@ -21,8 +21,15 @@ each a row with its measured value:
 
 Modes (exactly one):
 
-  --workdir PATH                  a local checkout. No bunker, no network, no
-                                  database: this is the mode fixtures use.
+  --workdir PATH                  a local checkout, measured with the git CLI
+                                  only: no bunker, no database. It DOES reach
+                                  the network — `probe_local` runs a ref-only
+                                  `git fetch --quiet --no-tags origin` (:510),
+                                  so the lag is measured against the remote
+                                  today, not against refs nobody refreshed. A
+                                  checkout with no origin skips the fetch and
+                                  the row says so. This is the mode fixtures
+                                  use.
   --agent ID --server NAME        a node's checkout, probed through the agent.
       [--path REMOTE_PATH]        Defaults to `repo` relative to the agent's
                                   home, and the home is resolved FROM the agent
@@ -42,7 +49,11 @@ measured nothing (CF-247).
 The comparison ref is `origin/main`. A repo whose default branch is something
 else is measured against `origin/HEAD` and the ref that was used is printed, so
 the row never claims a comparison it did not make. A repo with no `origin`
-remote is a FAIL naming that, not a crash.
+remote is a FAIL naming that, not a crash. Both modes fetch first — `--workdir`
+at :510, the remote battery on the node — so `behind` is measured against the
+remote today; a failed fetch is its own FAIL row on every run, whatever the
+behind count (including an uncountable one), because a lag read from stale refs
+is not freshness.
 
 Usage:
   scripts/node_freshness.py --workdir ~/repo
@@ -51,7 +62,9 @@ Usage:
 
 Exit codes: 0 PASS, 1 drift or dirty, 2 usage or unreachable (an unmeasurable
 node is not a PASS). With --json the rows go to stderr and one JSON object goes
-to stdout, so a provisioner can store the measurement without parsing prose.
+to stdout, so a provisioner can store the measurement without parsing prose — and
+that holds for a REFUSAL too: a usage error with --json writes its object on
+stdout (the prose RESULT goes to stderr), so a JSON consumer never gets prose.
 
 stdlib + the git CLI only.
 """
@@ -66,6 +79,51 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from typing import Optional
+
+
+def wants_json(argv: list) -> bool:
+    """Is `--json` in argv? Asked BEFORE parsing, because a parse error must answer.
+
+    A `--json` caller gets one object on stdout whatever happens, so the decision
+    cannot wait for a successful `parse_args`: an unknown flag or a bad value dies
+    inside argparse, before `opts` exists (CF-310).
+    """
+    return any(item == "--json" or item.startswith("--json=") for item in argv)
+
+
+def refusal_object(kind: str, message: str, mode: str = "usage") -> dict:
+    """The one JSON object a `--json` caller gets when argv is refused (CF-310).
+
+    Same keys as `as_dict` below, so a provisioner reads ONE schema whichever arm
+    answered. Defined above the sibling import on purpose: the missing-module
+    refusal has to answer a `--json` caller with an object too, and the dataclasses
+    `as_dict` builds from do not exist yet at that point.
+    """
+    return {
+        "mode": mode,
+        "status": "FAIL",
+        "result": f"FAIL ({message})",
+        "reason": message,
+        "kind": kind,
+        "exit_code": 2,
+        "agent": "",
+        "server": "",
+        "home": "",
+        "path": "",
+        "branch": "",
+        "head": "",
+        "origin_main": "",
+        "comparison_ref": "",
+        "ancestor": None,
+        "behind": None,
+        "dirty_files": [],
+        "differing_files": [],
+        "remotes": [],
+        "fetch_error": "",
+        "error": message,
+        "rows": [{"status": "FAIL", "check": kind, "value": message}],
+    }
+
 
 # Same directory: the exec ceiling has ONE definition (CF-247) and both probes ask
 # it rather than keeping a copy of the number and its refusal sentence. The import
@@ -82,13 +140,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     import bunker_exec  # noqa: E402
 except ImportError:  # pragma: no cover — ships as a pair; asserted in tests
+    missing = "missing sibling module scripts/bunker_exec.py"
     sys.stderr.write(
         "node_freshness.py needs its sibling scripts/bunker_exec.py: the bunker exec\n"
         "stream ceiling and its refusal sentence are defined there, not here. Copy\n"
         "the pair together.\n"
     )
-    print("RESULT: FAIL (missing sibling module scripts/bunker_exec.py)")
-    raise SystemExit(2)
+    # A refusal is still an answer: a --json caller gets its one object, not prose.
+    print(
+        f"RESULT: FAIL ({missing})",
+        file=sys.stderr if wants_json(sys.argv[1:]) else sys.stdout,
+    )
+    if wants_json(sys.argv[1:]):
+        print(json.dumps(refusal_object("missing-sibling", missing), indent=2))
+    raise SystemExit(2)  # EXIT_USAGE, defined below this import
 
 GIT_BIN = shutil.which("git") or "git"
 BUNKER_BIN = shutil.which("bunker") or "bunker"
@@ -374,16 +439,21 @@ def classify(m: Measurement) -> Finding:
     else:
         add("PASS", "sync", f"behind=0 (HEAD..{ref} {origin_sha})")
 
-    if m.fetch_error and m.behind is not None and m.behind == 0:
-        # The comparison ref is only as fresh as the fetch. A checkout that
-        # matches last-known origin/main is not proof it matches the remote
-        # today, so this is named rather than passed off as freshness.
+    if m.fetch_error:
+        # The comparison ref is only as fresh as the fetch, so a failed fetch is a
+        # finding on EVERY run (CF-310): a behind count measured from stale refs is
+        # not the remote's today, and when `behind` could not be counted at all the
+        # failed fetch is the reason why. Gating this row on `behind == 0` hid the
+        # failure exactly when the node was behind — the case worth acting on.
         add(
             "FAIL",
             "fetch",
             f"git fetch origin failed: {m.fetch_error} — the comparison ref may be stale",
         )
-        failures.append("origin unreachable (lag counted from stale refs)")
+        if m.behind is None:
+            failures.append("origin unreachable and the lag could not be counted")
+        else:
+            failures.append("origin unreachable (lag counted from stale refs)")
 
     if failures:
         return Finding(rows, "FAIL", "; ".join(failures), EXIT_DRIFT, "drift")
@@ -694,10 +764,36 @@ def as_dict(m: Measurement, f: Finding) -> dict:
     }
 
 
+class UsageError(Exception):
+    """A refused argv, raised by the parser so a `--json` caller still gets JSON."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class Parser(argparse.ArgumentParser):
+    """An ArgumentParser that refuses by EXCEPTION instead of exiting with prose.
+
+    argparse's own `error()` writes its usage line and message to stderr and exits
+    2 — correct for a human, a crash for a `--json` consumer that asked for one
+    object and got prose on stdout. Raising lets main() emit the same stderr it
+    always did plus the one object (CF-310). The stderr shape is reproduced by
+    hand here, so a non-JSON caller sees the bytes argparse printed before.
+    """
+
+    def error(self, message: str):  # type: ignore[override]
+        self.print_usage(sys.stderr)
+        sys.stderr.write(f"{self.prog}: error: {message}\n")
+        raise UsageError(message)
+
+
 def main(argv: Optional[list] = None) -> int:
-    ap = argparse.ArgumentParser(
-        description="prove a node's checkout is the tree origin/main has"
-    )
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Asked before parsing: an argv argparse itself rejects never produces `opts`,
+    # and that arm must answer a --json caller with an object too (CF-310).
+    as_json = wants_json(argv)
+    ap = Parser(description="prove a node's checkout is the tree origin/main has")
     ap.add_argument("--workdir", metavar="PATH", help="measure a local checkout")
     ap.add_argument("--agent", metavar="ID", help="bunker agent id (bunker mode)")
     ap.add_argument("--server", metavar="NAME", help="bunker server name (bunker mode)")
@@ -722,12 +818,29 @@ def main(argv: Optional[list] = None) -> int:
         action="store_true",
         help="emit one JSON object on stdout (rows go to stderr)",
     )
-    opts = ap.parse_args(argv)
 
     def usage_error(message: str) -> int:
+        """A refused argv: the human sentence on stderr, then RESULT, then the object.
+
+        Non-JSON callers keep the bytes they always got — the message on stderr and
+        `RESULT: FAIL (usage: …)` on stdout. A `--json` caller gets that same RESULT
+        on stderr (it is human prose) and exactly ONE object on stdout, so a JSON
+        consumer cannot crash on a usage refusal (CF-310).
+        """
         print(message, file=sys.stderr)
-        print(f"RESULT: FAIL (usage: {message})")
+        print(
+            f"RESULT: FAIL (usage: {message})",
+            file=sys.stderr if as_json else sys.stdout,
+        )
+        if as_json:
+            print(json.dumps(refusal_object("usage", message), indent=2))
         return EXIT_USAGE
+
+    try:
+        opts = ap.parse_args(argv)
+    except UsageError as exc:
+        return usage_error(exc.message)
+    as_json = opts.json
 
     if opts.timeout < 1:
         return usage_error(f"--timeout must be >= 1, got {opts.timeout}")
