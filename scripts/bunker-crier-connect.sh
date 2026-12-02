@@ -20,6 +20,22 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
 
+# CF-300: the counters are reset HERE because this script runs as a subprocess and its exit status is
+# read by its caller (`bunker-provision.sh` greps `CRIER: CONNECTED`; `--apply` turns a non-zero exit
+# into a FAIL row). lib.sh does `FAILED=${FAILED:-0}` — right for a sourced library shared by six
+# adapters, wrong for a standalone script: an ambient `FAILED=7` in the caller's environment made an
+# all-PASS run answer `CRIER: NOT CONNECTED (7)`. Initialise before the first ok/bad row.
+FAILED=0 WARNED=0
+
+# CF-300: $HOME is read locally in exactly ONE place — the remedy lines under the UNVERIFIED verdict —
+# and those lines name files on the NODE, not on this host. Under `set -u` an unset HOME aborted the
+# run with `HOME: unbound variable` inside the verdict block: the caller saw a shell error and neither
+# the verdict nor the remedies. The token defaults to `~`, which is what the operator types on the
+# node; when HOME is set the same lines render it absolutely, as before. Nothing here is resolved,
+# read or created from this value.
+REMEDY_HOME="${HOME-}"
+[ -n "$REMEDY_HOME" ] || REMEDY_HOME='~'
+
 AGENT="" SERVER="" URL="" PROJECT="" MODE="" TIMEOUT=10
 
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
@@ -28,6 +44,17 @@ probe() {  # probe -> prints the http code for this agent's inbox
   local code
   code=$(curl -s -o /dev/null -m "$TIMEOUT" -w '%{http_code}' "$URL/agents/$AGENT/inbox?limit=1" 2>/dev/null || true)
   printf '%s' "${code:-000}"
+}
+
+# The remedy block every UNVERIFIED verdict ends with: the two things the operator installs ON THE
+# NODE. One definition, so the unmeasured-identity verdict and the unsigned-read verdict cannot drift
+# apart, and so the CF-300 HOME fallback is used in exactly one place. The trailing note is printed
+# only when HOME was absent, and only after both lines, so the sentence the caller started is never
+# split by a row.
+remedies() {
+  say "        bearer were not exercised. Install $REMEDY_HOME/.node/agent.key and $REMEDY_HOME/.node/auth/crier.token"
+  say "        and stage the bus worker, then re-run --check."
+  [ -n "${HOME-}" ] || note "HOME unset on this host — both paths above are the NODE's, printed as ~ (CF-300)"
 }
 
 check() {
@@ -77,12 +104,18 @@ say "crier-connect --check — agent=$AGENT url=$URL"
     return 1
   fi
 
-  # the node-side identity must agree with the host we just probed. A missing client is ONE FAIL row
+  # the node-side identity must agree with the host we just probed. A missing client is ONE named row
   # and the run continues to its verdict line: returning from the middle of check() would drop
-  # `CRIER:` — the line the caller reads — and every row ordered after it (CF-281).
+  # `CRIER:` — the line the caller reads — and every row ordered after it (CF-281). A client that is
+  # absent is a measured ABSENCE, so it is counted as a WARN (lib.sh: "A WARN row is a measured
+  # absence, so it is counted", and a WARN-only run is UNVERIFIED, exit 3) rather than a FAIL: this run
+  # measured nothing about the node, so `NOT CONNECTED` would be a claim about the bus it never made
+  # (CF-300). A run that DID read the node and found the file absent or pointing elsewhere is a FAIL.
   local b json
+  NODE_MEASURED=0
   if b=$(have bunker); then
     json=$(timeout 45 "$b" exec --server "$SERVER" "$AGENT" -- bash -lc 'cat "$HOME/.node/crier.json" 2>/dev/null || echo absent' 2>/dev/null || echo absent)
+    NODE_MEASURED=1
     case "$json" in
       absent) bad "identity" "\$HOME/.node/crier.json absent — run --apply" ;;
       *"$AGENT"*) case "$json" in
@@ -92,28 +125,37 @@ say "crier-connect --check — agent=$AGENT url=$URL"
       *) bad "identity" "node identity names a different agent: $json" ;;
     esac
   else
-    bad "identity" "no bunker client on PATH — \$HOME/.node/crier.json cannot be read from the node"
+    warn "identity" "no bunker client on PATH — \$HOME/.node/crier.json cannot be read from the node"
   fi
 
   say ""
-  # CONNECTED is now tied to the exact host inbox route required by CF-214. A signed worker
-  # response remains diagnostic evidence, but cannot replace that route's measured 200.
+  # CONNECTED is tied to the exact host inbox route required by CF-214 AND to a node identity this run
+  # measured. A signed worker response remains diagnostic evidence, but cannot replace that route's
+  # measured 200. Every branch below returns explicitly: the verdict line IS the deliverable, and a
+  # fall-through that ends on `[ "$FAILED" -eq 0 ]` answered exit 1 for an unverified run (CF-300).
   if [ "$FAILED" -ne 0 ]; then
     say "CRIER: NOT CONNECTED ($FAILED)"
-  elif [ "${INBOX_200:-0}" -eq 1 ]; then
+    return 1
+  fi
+  if [ "${INBOX_200:-0}" -eq 1 ] && [ "${NODE_MEASURED:-0}" -eq 1 ]; then
     say "CRIER: CONNECTED — $AGENT at $URL (inbox route returned 200)"
-  elif [ "${SIGNED_READ:-0}" -eq 1 ]; then
+    return 0
+  fi
+  if [ "${INBOX_200:-0}" -eq 1 ]; then
+    say "CRIER: UNVERIFIED — $AGENT at $URL: the inbox route returned 200, but this host could not read"
+    say "        the node's identity, so the node's key and"
+    remedies
+    return 3
+  fi
+  if [ "${SIGNED_READ:-0}" -eq 1 ]; then
     # A signed worker response is useful diagnostic evidence, but without the exact host route
     # returning 200 the provisioning contract is not satisfied.
     say "CRIER: UNVERIFIED — $AGENT at $URL: signed read succeeded but the required inbox route was not 200"
     return 3
-  else
-    say "CRIER: UNVERIFIED — $AGENT at $URL: the bus answered an UNSIGNED read, so this node's key and"
-    say "        bearer were not exercised. Install $HOME/.node/agent.key and ~/.node/auth/crier.token"
-    say "        and stage the bus worker, then re-run --check."
-    return 3
   fi
-  [ "$FAILED" -eq 0 ]
+  say "CRIER: UNVERIFIED — $AGENT at $URL: the bus answered an UNSIGNED read, so this node's key and"
+  remedies
+  return 3
 }
 
 stage() {
