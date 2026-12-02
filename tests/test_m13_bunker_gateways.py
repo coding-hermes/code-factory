@@ -275,6 +275,19 @@ def verify_run(
     """
     node = tmp / "node"
     (node / ".hermes").mkdir(parents=True, exist_ok=True)
+    (node / ".node").mkdir(parents=True, exist_ok=True)
+    (node / ".node" / "node.json").write_text(
+        json.dumps(
+            {
+                "bus": {"base": "http://fixture.invalid:8767"},
+                "harness": {
+                    "name": "true",
+                    "version": "true",
+                    "binary": "/usr/bin/true",
+                },
+            }
+        )
+    )
     if config_yaml is not None:
         (node / ".hermes" / "config.yaml").write_text(config_yaml)
     for rel, content in (home_files or {}).items():

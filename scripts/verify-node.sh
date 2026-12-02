@@ -421,6 +421,35 @@ case "${HM%%$'\n'*}" in
   PRESENT)
     hm_file=$(mktemp)
     printf '%s\n' "${HM#*$'\n'}" > "$hm_file"
+    # The bus identity comes from the node's manifest, not this host's environment.
+    # Probe from the control host, with a bounded timeout, and never certify an
+    # unreadable identity or an inconclusive HTTP response.
+    bus_base=$(python3 -B - "$hm_file" <<'PY'
+import json, sys
+from urllib.parse import urlsplit
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        doc = json.load(handle)
+    base = doc["bus"]["base"]
+    parts = urlsplit(base)
+    if not isinstance(base, str) or parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment or parts.username or parts.password:
+        raise ValueError("invalid bus base")
+    print(base.rstrip("/"))
+except (OSError, ValueError, TypeError, KeyError):
+    pass
+PY
+)
+    if [ -z "$bus_base" ]; then
+      bad "bus_manifest" '~/.node/node.json unreadable or bus.base absent/invalid'
+    else
+      bus_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${bus_base}/health" 2>/dev/null)
+      bus_code=${bus_code:-000}
+      case "$bus_code" in
+        2[0-9][0-9]) ok "bus_reachable" "$bus_base -> $bus_code" ;;
+        000) bad "bus_unreachable" "$bus_base -> 000 (no answer)" ;;
+        *) bad "bus_unreachable" "$bus_base -> $bus_code" ;;
+      esac
+    fi
     # Fields are joined with \x1f, not a tab: IFS treats tab (and space/newline) as WHITESPACE and
     # collapses runs of it, so a manifest with an empty version shifted every later field by one and
     # this row compared the binary PATH as if it were the version.
@@ -502,6 +531,7 @@ EOF
     esac
     ;;
   ABSENT|*)
+    bad "bus_manifest" 'absent or unreadable: $HOME/.node/node.json on the node'
     # Nothing is provisioned yet: legs 5 and 6 already carry that story, and a note here says
     # exactly what was NOT checked instead of letting a missing manifest look like a passing leg.
     note "harness_identity — no ~/.node/node.json on the node, so the manifest's harness name and version are not checked"
