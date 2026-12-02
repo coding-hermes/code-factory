@@ -7045,6 +7045,158 @@ rm -rf "$tmpd"
 # END master-doc-reachability
 # END master-doc-selection
 
+# CF-311: existence was never correspondence. The gate asked "is FACT-09 in the ledger?" and never
+# "is this sentence standing on FACT-09?", so a draft that cited FACT-09/FACT-10 one line off its real
+# anchors passed. The arms below grade the new rule both ways on the SAME two fixtures: the
+# contradicting citation is refused by this tree and PASSES the pre-fix checker (the red control), the
+# matching citation passes on its own sentence rather than the paragraph widening, and the optional
+# ledger anchor is honoured when valid and refused when it points past EOF.
+# Part of section 52: an unnumbered block (no census change, no docs/ACCEPTANCE-PLAN.md row), like the
+# CF-230 and CF-374 blocks above.
+# BEGIN master-doc-correspondence
+say "  section 52 correspondence (CF-311): a cited FACT-nn must be the fact its sentence stands on"
+tmpd=$(mktemp -d)
+# The two §3 bodies. The difference between them is the whole row: the first sentence is about the
+# board and about a row closing, the second is about a scheduler cooldown and a roster rebuild, and it
+# cites FACT-10, whose claim shares no content word with it.
+printf '\nThe board store is append-only, one JSON object per line (fact: FACT-09).\nA row closes only with a re-runnable command in its evidence, never a commit message (fact: FACT-10).\nThe fixture source is three lines long `fixture_source.py:1`, `fixture_source.py:2` and `fixture_source.py:3`.\n' \
+  > "$tmpd/body-green.md"
+printf '\nThe scheduler refuses a lane whose cooldown window is still open (fact: FACT-10).\n' \
+  > "$tmpd/body-contra.md"
+# The module: the shipped eight-heading shape with three resolving locators and the VERIFIED stamp, so
+# nothing except the CF-311 rule can red it.
+mkmodule() {
+  out=$1
+  body=$2
+  cat > "$out" <<'MD'
+# 01. fixture_source.py
+
+| Field | Value |
+|---|---|
+| Path | `fixture_source.py` |
+| Status | **VERIFIED - three locators and two ledger facts, measured on the fixture repo** |
+
+## 1. Purpose and why it matters
+
+The fixture module exists so the correspondence rule can be graded on a real module rather than on a
+sentence. It cites `fixture_source.py:1`, `fixture_source.py:2` and `fixture_source.py:3`.
+
+## 2. Dependencies and library contracts
+
+Standard library only; the fixture source is a three-line file the checker reads back.
+
+## 3. Verification
+MD
+  cat "$body" >> "$out"
+  cat >> "$out" <<'MD'
+
+## 4. Metrics emitted
+
+No metric is emitted; the only output is the gate summary line and its verdict.
+
+## 5. Log lines it can generate
+
+No levelled log line is generated; the module surface is the checker summary itself.
+
+## 6. Failure modes
+
+A missing section, a locator past the end of the fixture source, or an absent ledger fact reds.
+
+## 7. Environment and settings it reads
+
+No environment variable is read; the root is resolved from the repository argument.
+
+## 8. Evidence of record
+
+Every claim above comes from re-running the gate on this fixture directory, not a commit message.
+MD
+}
+# The ledger: five original columns plus the optional CF-311 anchor column, empty unless given.
+mkledger() {
+  out=$1
+  a9=$2
+  a10=$3
+  cat > "$out" <<MD
+| id | claim | how measured | measured at | confidence | anchor |
+|---|---|---|---|---|---|
+| FACT-09 | The board is .coding-hermes/board/tasks.jsonl, append-only, one JSON object per line | AGENTS.md "The board" | 2026-11-06 | measured | $a9 |
+| FACT-10 | A row closes only with a re-runnable command in its evidence, never a commit message | AGENTS.md rule 3 | 2026-11-06 | measured | $a10 |
+MD
+}
+mkfixture() {
+  d="$tmpd/$1"
+  mkdir -p "$d/docs/handbook/appendices/units"
+  printf '# fixture source line one\n# fixture source line two\n# fixture source line three\n' \
+    > "$d/fixture_source.py"
+  mkledger "$d/docs/handbook/appendices/units/_facts.md" "$3" "$4"
+  mkmodule "$d/docs/handbook/appendices/units/01-fixture.md" "$2"
+}
+mkfixture green "$tmpd/body-green.md" "" ""
+mkfixture contra "$tmpd/body-contra.md" "" ""
+mkfixture anchor-ok "$tmpd/body-contra.md" "" "fixture_source.py:3"
+mkfixture anchor-bad "$tmpd/body-green.md" "fixture_source.py:99" ""
+# arm 1: a sentence that really does stand on the fact passes, and passes on its own sentence — the
+# paragraph widening must not be what carried it.
+out=$(env -u CF_MASTER_DIR python3 "$HERE/scripts/master_doc_check.py" --repo "$tmpd/green" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] \
+  && printf '%s\n' "$out" | grep -q '^1 module(s): 1 VERIFIED' \
+  && printf '%s\n' "$out" | grep -q 'MASTER-DOC: PASS' \
+  && ! printf '%s\n' "$out" | grep -q 'matched on their paragraph'; then
+  say "  PASS  matching citations -> exit 0, PASS, no paragraph borrowing"
+else
+  say "  FAIL  matching citations did not pass on their own sentence (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+# arm 2: the same module citing a fact its sentence does not stand on is refused, and the refusal
+# names the citation and the line it sits on.
+out=$(env -u CF_MASTER_DIR python3 "$HERE/scripts/master_doc_check.py" --repo "$tmpd/contra" 2>&1); rc=$?
+if [ "$rc" -ne 0 ] \
+  && printf '%s\n' "$out" | grep -q '^   FAIL  fact: FACT-10 (line [0-9]*) does not match the ledger claim' \
+  && ! printf '%s\n' "$out" | grep -q 'MASTER-DOC: PASS'; then
+  say "  PASS  contradicting citation -> exit $rc, FAIL names FACT-10 and its line, no PASS"
+else
+  say "  FAIL  a contradicting citation was accepted (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+# arm 3: the red control for arm 2. The pre-fix checker (ac695b30, before this row) must PASS the very
+# fixture arm 2 refuses — otherwise the arm grades the fixture, not the fix.
+prefix="$tmpd/prefix_master_doc_check.py"
+if git -C "$HERE" show ac695b30:scripts/master_doc_check.py > "$prefix" 2>/dev/null; then
+  pout=$(env -u CF_MASTER_DIR python3 "$prefix" --repo "$tmpd/contra" 2>&1); prc=$?
+  if [ "$prc" -eq 0 ] && printf '%s\n' "$pout" | grep -q 'MASTER-DOC: PASS'; then
+    say "  PASS  CF-311 red control: pre-fix ac695b30 PASSes the contradicting fixture (exit 0) — the arm is falsifiable"
+  else
+    say "  FAIL  pre-fix checker already refused the contradicting fixture (exit $prc)"; selftest_fail
+    printf '%s\n' "$pout" | sed 's/^/    | /'
+  fi
+else
+  say "  FAIL  CF-311 pre-fix source unavailable (git show ac695b30:scripts/master_doc_check.py)"; selftest_fail
+fi
+# arm 4: the optional anchor is what AC1's second half buys — a fact whose row carries a resolving
+# anchor is accepted on that anchor even when the sentence words it differently, and the summary says
+# so instead of passing silently.
+out=$(env -u CF_MASTER_DIR python3 "$HERE/scripts/master_doc_check.py" --repo "$tmpd/anchor-ok" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] \
+  && printf '%s\n' "$out" | grep -q '^correspondence: 0 citation(s) matched on their paragraph, 1 on a ledger anchor$' \
+  && printf '%s\n' "$out" | grep -q 'MASTER-DOC: PASS'; then
+  say "  PASS  contradicting sentence + valid ledger anchor -> exit 0, counted as anchor-backed"
+else
+  say "  FAIL  a valid ledger anchor did not carry the citation (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+# arm 5: an anchor that points past the end of its file is a refusal against _facts.md, not a pass.
+out=$(env -u CF_MASTER_DIR python3 "$HERE/scripts/master_doc_check.py" --repo "$tmpd/anchor-bad" 2>&1); rc=$?
+if [ "$rc" -ne 0 ] \
+  && printf '%s\n' "$out" | grep -q '^   FAIL  _facts.md FACT-09 anchor past EOF: fixture_source.py:99 (file has 3 lines)$' \
+  && ! printf '%s\n' "$out" | grep -q 'MASTER-DOC: PASS'; then
+  say "  PASS  anchor past EOF -> exit $rc, FAIL names FACT-09 and the anchor"
+else
+  say "  FAIL  an anchor past EOF was accepted (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+rm -rf "$tmpd"
+# END master-doc-correspondence
+
 # CF-051: `--agent` is a REUSE, not a claim. Pre-fix, a supplied id was reported as reused without
 # any check, so a nonexistent agent produced
 #   PASS  spawn — reusing ghost-agent

@@ -3,7 +3,8 @@
 
 Run it before committing any master-document change, and run it in the quorum brief as the shared
 checklist. It refuses a document that lost structure, cites a line that does not exist, claims
-VERIFIED without locators, or states a fact that is not in the ledger.
+VERIFIED without locators, states a fact that is not in the ledger, or cites a FACT-nn whose claim
+shares nothing with the sentence citing it.
 
   python3 scripts/master_doc_check.py                        # resolve the root, check every module
   python3 scripts/master_doc_check.py docs/master            # explicit root
@@ -11,6 +12,13 @@ VERIFIED without locators, or states a fact that is not in the ledger.
 
 Exit 0 = pass, 1 = at least one error (or a warning under --strict, or a root that holds no
 module), 2 = no master-document root exists at all.
+
+CF-311: existence was never correspondence. A draft cited FACT-09/FACT-10 while the real anchors
+were one line down, and citing the wrong fact still passed, because the only question the gate asked
+was "is this id in the ledger?". It now also asks "is this sentence about that fact?" — a content-word
+overlap between the citing sentence (widened to its paragraph when the sentence alone shares nothing,
+because a wrapped bullet borrows its subject from the line above) and the ledger's claim text — and
+validates the optional `anchor` column when a row carries one.
 """
 
 import argparse
@@ -44,6 +52,126 @@ STATUS = re.compile(
     r"\|\s*Status\s*\|\s*\*\*(VERIFIED|UNVERIFIED|FAILING|RED)[^*]*\*\*"
 )
 
+# --- CF-311: correspondence, not existence ------------------------------------------------------
+# The correspondence test is a content-word overlap, and it has to be mechanical: a writer must be
+# able to predict the verdict from the ledger text alone, and no model may sit inside the gate. So
+# the token rule is one line each — lowercase, drop stopwords and anything shorter than four
+# characters, collapse the plural/verb suffix (`close`/`closes`/`closed` -> `clos`) so two spellings
+# of the same word still count as the same word, and then compare stems by prefix.
+WORD = re.compile(r"[A-Za-z][A-Za-z0-9]*")
+STOPWORDS = frozenset(
+    """about above after again against all also and another any are because been before being
+    below between both but can could did does doing down during each either else even ever every
+    fact facts for from further had has have having here hers him his how however into itself just
+    like made make many more most much must never only other our ours out over own same shall she
+    should since some such than that the their theirs them then there these they this those
+    through too under until upon very was were what when where which while who whom why will with
+    within without would you your yours""".split()
+)
+# A ledger row's optional `anchor` cell: one `path:line` locator, or several separated by `;`.
+ANCHOR_SPLIT = re.compile(r"[;,]")
+
+
+def content_tokens(text):
+    """The content words of a sentence or a claim: the vocabulary the overlap test compares.
+
+    Deliberately blunt (no NLP, no fuzzy match): a shared stem is the whole test. Suffixes are
+    stripped in longest-first order and a trailing `e` goes too, so `close`/`closes`/`closed` and
+    `measure`/`measured` collapse together; nothing is expanded, so the check can only under-match,
+    never invent a match.
+    """
+    out = set()
+    for raw in WORD.findall(text):
+        t = raw.lower()
+        if len(t) < 4 or t in STOPWORDS:
+            continue
+        for suf in ("ing", "ies", "ed", "es", "s"):
+            if t.endswith(suf) and len(t) - len(suf) >= 3:
+                t = t[: -len(suf)] + ("y" if suf == "ies" else "")
+                break
+        if t.endswith("e") and len(t) > 3:
+            t = t[:-1]
+        out.add(t)
+    return out
+
+
+def shared_token(left, right):
+    """True when two token sets name the same word, allowing an inflection to differ.
+
+    Equality is not enough on its own: `close`/`closes`/`closure` stem to `clos` and `closur`, and a
+    document that writes "the closure law" is talking about the fact whose claim says "a row closes
+    only with…". So a four-character-or-longer prefix of the other counts as the same word. This can
+    only turn a FALSE REFUSAL into a pass — it never matches two unrelated words of that length.
+    """
+    for a in left:
+        for b in right:
+            if a == b:
+                return True
+            shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
+            if len(shorter) >= 4 and longer.startswith(shorter):
+                return True
+    return False
+
+
+def resolve_locator(repo, fname):
+    """The file a bare locator names, or None. Shared by file:line citations and ledger anchors."""
+    base = pathlib.Path(fname).name
+    cand = [
+        repo / fname,
+        repo / "specs" / base,
+        repo / "docs" / base,
+        repo / "scripts" / base,
+        pathlib.Path(fname),
+    ]
+    return next((c for c in cand if c.is_file()), None)
+
+
+def citing_sentence(text, start, end):
+    """The sentence (or table row) holding a citation: the claim the citation is standing on.
+
+    Table rows are the common case in this document set and a row is one sentence for this purpose,
+    so all of its cells are the context. Prose is cut at a blank line, at the paragraph's sentence
+    boundary before the citation, and at the one after it.
+    """
+    ls = text.rfind("\n", 0, start) + 1
+    le = text.find("\n", end)
+    if le < 0:
+        le = len(text)
+    if text[ls:le].lstrip().startswith("|"):
+        return " ".join(c.strip() for c in text[ls:le].strip().strip("|").split("|"))
+    # prose: back up to the previous sentence end on this line, forward to the next one
+    head = text[ls:start]
+    cut = max(head.rfind(". "), head.rfind("; "), head.rfind(" — "))
+    if cut >= 0:
+        ls = ls + cut + 1
+    tail = text[end:le]
+    cut = tail.find(". ")
+    if cut >= 0:
+        le = end + cut
+    return text[ls:le]
+
+
+def citing_paragraph(text, start):
+    """The blank-line-delimited block holding the citation — one wrapped bullet or one paragraph."""
+    ls = text.rfind("\n\n", 0, start) + 2
+    le = text.find("\n\n", start)
+    if le < 0:
+        le = len(text)
+    return text[ls:le]
+
+
+def status_row_spans(text):
+    """The `| Status |` row of each module's field table.
+
+    That row is a manifest of the citations the module makes — it is where rule 3 counts its three
+    locators and its FACT-nn — not itself a claim about what the module stands on. So it is checked
+    as a manifest (may it name a fact nothing here stands on?) instead of as a sentence.
+    """
+    return [
+        (m.start(), m.end()) for m in re.finditer(r"^\|\s*Status\s*\|.*$", text, re.M)
+    ]
+
+
 # Where the module set lives, relative to --repo, in discovery order. docs/master is the layout
 # MASTER-DOC-SCHEMA.md was written for; the Apollo re-arrange moved the modules under
 # docs/handbook, and the gate went on reading the old directory. A root that does not exist yields
@@ -74,17 +202,86 @@ def resolve_root(explicit, repo):
     return None, tried
 
 
+def _cells(line):
+    """The cells of one markdown table row, split on unescaped pipes."""
+    return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+
+
 def facts_ledger(root: pathlib.Path):
-    """FACT-nn -> claim, from _facts.md. A document may only cite facts that exist."""
+    """FACT-nn -> {"claim": text, "anchor": raw cell}, from _facts.md.
+
+    A document may only cite facts that exist, and (CF-311) the claim text is what the citing
+    sentence must be about. Columns are read from the header row instead of fixed positions, so the
+    ledger can carry the optional `anchor` column without displacing `claim`; a row that predates the
+    column simply has no anchor. The original five-column shape is the fallback for a ledger written
+    without a header.
+    """
     p = root / "_facts.md"
     out = {}
     if not p.is_file():
         return out
+    cols = ["id", "claim", "how measured", "measured at", "confidence"]
     for line in p.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"\|\s*(FACT-\d+)\s*\|\s*([^|]+)\|", line)
-        if m:
-            out[m.group(1)] = m.group(2).strip()
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = _cells(line)
+        if cells and cells[0].lower() == "id":
+            cols = [c.lower() for c in cells]
+            continue
+        if not cells or not re.match(r"FACT-\d+$", cells[0]):
+            continue
+        row = dict(zip(cols, cells))
+        out[cells[0]] = {
+            "claim": (row.get("claim") or "").strip(),
+            "anchor": (row.get("anchor") or "").strip(),
+            "anchor_ok": False,
+        }
     return out
+
+
+def anchor_errors(facts: dict, repo: pathlib.Path):
+    """CF-311: every present `anchor` cell must resolve to a line that exists.
+
+    The column is optional — a row without one is left exactly as it was — but a present anchor is a
+    claim about where the fact was measured, and a claim the gate never reads is the defect this row
+    is about. Anchors resolve through the same search a `file:line` locator uses, so the two cannot
+    disagree about whether a path exists. Sets `anchor_ok` on each row: an accepted citation of a
+    fact whose claim shares no word with its sentence is only legal when that flag is true.
+    """
+    errs = []
+    for fid in sorted(facts):
+        # The cell is markdown, so a writer will normally write it as `path:line` in code ticks;
+        # the ticks are formatting, not part of the anchor.
+        raw = facts[fid]["anchor"].replace("`", "").strip()
+        if not raw or raw.lower() in ("-", "—", "n/a", "none"):
+            continue
+        ok = True
+        for piece in (p.strip() for p in ANCHOR_SPLIT.split(raw)):
+            if not piece:
+                continue
+            fname, _, line = piece.rpartition(":")
+            if not fname or not line.isdigit():
+                errs.append("%s anchor is not path:line: %s" % (fid, piece))
+                ok = False
+                continue
+            f = resolve_locator(repo, fname)
+            if f is None:
+                errs.append("%s anchor names no file: %s" % (fid, piece))
+                ok = False
+                continue
+            try:
+                n = sum(1 for _ in f.open("r", encoding="utf-8", errors="replace"))
+            except OSError:
+                errs.append("%s anchor file unreadable: %s" % (fid, piece))
+                ok = False
+                continue
+            if int(line) < 1 or int(line) > n:
+                errs.append(
+                    "%s anchor past EOF: %s (file has %d lines)" % (fid, piece, n)
+                )
+                ok = False
+        facts[fid]["anchor_ok"] = ok
+    return errs
 
 
 def check(path: pathlib.Path, repo: pathlib.Path, facts: dict):
@@ -102,15 +299,7 @@ def check(path: pathlib.Path, repo: pathlib.Path, facts: dict):
     # 2. locators: every file:line must exist and the line must be inside the file
     locs = LOCATOR.findall(text)
     for fname, line in locs:
-        base = pathlib.Path(fname).name
-        cand = [
-            repo / fname,
-            repo / "specs" / base,
-            repo / "docs" / base,
-            repo / "scripts" / base,
-            pathlib.Path(fname),
-        ]
-        f = next((c for c in cand if c.is_file()), None)
+        f = resolve_locator(repo, fname)
         if f is None:
             errs.append("locator names no file: %s:%s" % (fname, line))
             continue
@@ -137,6 +326,62 @@ def check(path: pathlib.Path, repo: pathlib.Path, facts: dict):
         if not cited:
             errs.append("VERIFIED without citing a single FACT-nn from _facts.md")
 
+    # 3b. CF-311: every citation is a correspondence claim, not just a name.
+    # Existence (rule 3) says FACT-09 is in the ledger; it never said the sentence stands on FACT-09.
+    # A wrong id therefore anchored silently, and a draft that cited FACT-09/FACT-10 one line off its
+    # real anchors read as VERIFIED. So each citation's own sentence must share at least one content
+    # word with the ledger's claim text. Two widenings, both counted and both deterministic: a wrapped
+    # bullet may borrow the term from its paragraph, and a row carrying a validated `anchor` in the
+    # ledger is accepted on that anchor. Everything else is refused, naming the citation.
+    spans = status_row_spans(text)
+    borrowed = anchored = 0
+
+    # The Status row is a manifest, so it is graded against the body: it may name only facts that
+    # some sentence of this module actually stands on.
+    body_ok = set()
+    for m in FACT_REF.finditer(text):
+        row = facts.get(m.group(1))
+        if row is None or any(s <= m.start() < e for s, e in spans):
+            continue
+        if shared_token(
+            content_tokens(row["claim"]),
+            content_tokens(citing_sentence(text, m.start(), m.end())),
+        ):
+            body_ok.add(m.group(1))
+
+    for m in FACT_REF.finditer(text):
+        fid = m.group(1)
+        row = facts.get(fid)
+        if row is None:
+            continue  # unknown ids are rule 3's finding, and only under VERIFIED
+        claim_tokens = content_tokens(row["claim"])
+        line_no = text.count("\n", 0, m.start()) + 1
+        if shared_token(
+            claim_tokens, content_tokens(citing_sentence(text, m.start(), m.end()))
+        ):
+            continue
+        if any(s <= m.start() < e for s, e in spans):
+            if fid in body_ok:
+                continue
+            errs.append(
+                "the Status row cites %s (line %d) but no sentence in this module stands on it"
+                % (fid, line_no)
+            )
+            continue
+        if shared_token(
+            claim_tokens, content_tokens(citing_paragraph(text, m.start()))
+        ):
+            borrowed += 1
+            continue
+        if row["anchor_ok"]:
+            anchored += 1
+            continue
+        errs.append(
+            "fact: %s (line %d) does not match the ledger claim (no shared content word): "
+            '"%s..." — cite the fact this sentence stands on, or anchor %s in _facts.md'
+            % (fid, line_no, row["claim"][:70], fid)
+        )
+
     # 4. the field contract's hard rule: an empty required field is the finding, not a blank
     for heading in ("Failure modes", "Metrics emitted", "Log lines"):
         block = re.search(
@@ -154,7 +399,7 @@ def check(path: pathlib.Path, repo: pathlib.Path, facts: dict):
         if token in text and status == "VERIFIED":
             errs.append("%s in a VERIFIED document" % token)
 
-    return status, errs, warns
+    return status, errs, warns, borrowed, anchored
 
 
 def main():
@@ -181,6 +426,9 @@ def main():
         return 2
     print("root: %s" % root.resolve())
     facts = facts_ledger(root)
+    # CF-311: ledger anchors are read before the modules, once, so a broken anchor is one finding
+    # against _facts.md rather than the same finding repeated on every module that cites the fact.
+    anchor_failures = anchor_errors(facts, repo)
     only = tuple(x.strip() for x in a.only.split(",") if x.strip())
 
     found = [
@@ -210,8 +458,14 @@ def main():
     total_err = total_warn = 0
     verified = 0
     computed = {}
+    borrowed = anchored = 0
+    for e in anchor_failures:
+        total_err += 1
+        print("   FAIL  _facts.md %s" % e)
     for f in files:
-        status, errs, warns = check(f, repo, facts)
+        status, errs, warns, br, an = check(f, repo, facts)
+        borrowed += br
+        anchored += an
         computed[f.name] = status
         verified += status == "VERIFIED"
         total_err += len(errs)
@@ -255,6 +509,14 @@ def main():
                 % (len(unlisted), ", ".join(unlisted[:4]))
             )
 
+    # A widening that stays invisible is a weakening: the two accepted-not-matched counts are printed
+    # even when the run is green, so a reader can see how much of the correspondence is on the
+    # paragraph's word rather than the sentence's.
+    if borrowed or anchored:
+        print(
+            "\ncorrespondence: %d citation(s) matched on their paragraph, %d on a ledger anchor"
+            % (borrowed, anchored)
+        )
     print(
         "\n%d module(s): %d VERIFIED, %d error(s), %d warning(s), %d fact(s) in the ledger"
         % (len(files), verified, total_err, total_warn, len(facts))
