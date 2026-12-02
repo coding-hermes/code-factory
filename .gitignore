@@ -52,3 +52,4 @@ waves/
 
 # build-loop driver scratch (the CF-53 rip driver writes pause/restore helpers here)
 .build-loop/
+/DRIVER-*.md
