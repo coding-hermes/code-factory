@@ -2470,3 +2470,24 @@ Wave B's contract/settings/work-derivation edits must retain the selected
 cf2a.v1/factory.v1/round-admission.v1 vocabulary and CT-05 worker-brief identity;
 contradictory legacy cards are not alternative formats. These cross-wave files
 are outside wave A's fence, so this handoff does not claim them corrected.
+
+## 1.12 Observability schemas and health semantics (P5G-29)
+
+Actor: The operator reads component surfaces; the scheduler contract lists health, live, status, events and metrics routes [docs/contracts/scheduler.md:11-20], Crier exposes `/health` [docs/contracts/crier.md:16-17], and the proxy contract lists `/api/health` [docs/contracts/nine-router.md:11-17]. The local Crier connection check emits a `bus_health` row [scripts/bunker-crier-connect.sh:64-75]. These are distinct surfaces, not a single aggregate health proof. Source-tree revision `96eeac58e9758eba77a4c795216addb263c3859f` pins the repository documentation and scripts cited here, not the versions deployed elsewhere.
+
+Data shape: For the **target manager**, CT-30 defines event readout `{event_version, event_id, event_type, scope, payload}` or metric readout `{metric_schema_version, samples, observed_at}` [docs/handbook/parts/IV-contract-register.md:147-152]. The full target event carries `event_version`, `event_id`, `event_type`, `occurred_at`, `source`, scoped `project_id`, `generation`, applicable `operation_id`, and type-specific `payload` [docs/handbook/parts/V-settings.md:135-148]; each metric sample carries `metric_schema_version`, `metric_name`, `metric_type`, `unit`, bounded `labels`, `value` or `unknown`, `observed_at`, `collection_state`, and applicable `reset_at`/`start_time` [docs/handbook/parts/V-settings.md:187-203]. TARGET-UNIMPLEMENTED: these target manager schemas and their producers are not established as implemented by the repository-local evidence here; the cited scheduler and proxy contract pages list routes, not response schemas [docs/contracts/scheduler.md:11-20; docs/contracts/nine-router.md:9-17]. Do not treat the manager schema as the wire shape of those services.
+
+Ordering: First establish process/transport liveness; then establish readiness through the actual authenticated, authorized operation or application behavior; finally examine each required component's scope and freshness rather than promoting one component's success to system readiness. This is the interpretation rule in §1.5, not a claim that every route enforces that sequence [docs/handbook/parts/I-system-arrangement.md:769-793]. The Hermes installer checks `/api/status` for HTTP 200 [scripts/harness/install-hermes.sh:314-316]; that response alone is not project readiness [docs/handbook/parts/I-system-arrangement.md:793-793].
+
+Failure behavior: The Crier check reports non-200, including `000`, as a bad `bus_health` row [scripts/bunker-crier-connect.sh:70-75]. In the target contract a missing metric sample is unknown, not zero, and an absent readiness probe is unknown [docs/handbook/parts/V-settings.md:193-203]; absent or malformed required event fields cannot establish a conforming target event [docs/handbook/parts/V-settings.md:135-138]. TARGET-UNIMPLEMENTED: a shared cross-producer validator and a universal missing-field response are not established by these sources. Preserve missing or absent producer evidence as unknown; do not invent a healthy value.
+
+Recovery rule: When any health surface disagrees with reality, distrust the summary and re-prove the affected operation with scoped, fresh end-to-end readback before restoring readiness; liveness alone is insufficient [docs/handbook/parts/VI-failure-risk.md:67-67; docs/handbook/parts/I-system-arrangement.md:793-793].
+
+**Deterministic artifact — Crier probe decision table** [scripts/bunker-crier-connect.sh:70-75]:
+
+| Observed HTTP code | `bus_health` row |
+|---|---|
+| `200` | `ok` |
+| any other code or empty result (`000`) | `bad` |
+
+Validate the two source branches from the repository root with `grep -nE '200\) ok "bus_health"|\*\)   bad "bus_health"' scripts/bunker-crier-connect.sh`; observed exit code: `0`. This validates branch presence, not live service readiness.
