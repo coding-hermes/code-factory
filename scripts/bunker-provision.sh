@@ -298,10 +298,20 @@ check() {
   ok "bunker_cli" "$b"
 
   [ -n "$SERVER" ] || { bad "server" "SERVER unset — no host to provision on"; return 1; }
-  if timeout 45 "$b" list 2>/dev/null | grep -q -- "$SERVER"; then
+  # CF-260: the row matches the server as a WHOLE TOKEN, the same false green the `agent` row
+  # below shed at CF-507. The substring grep certified `foo` reachable against a client that
+  # listed only `foobar` — any shorter name sat inside some longer one, so the row passed while
+  # no server named as asked existed. `bunker list` prints one row per entry as `  <id>  <state>
+  # …`, so the name column is the first whitespace field: take field 1 with awk and demand exact
+  # equality. `grep -w` is not equivalent — '-' is a word break to grep, so `bunker-las` would
+  # still match inside `bunker-las-03`. The FAIL row names the names the client actually listed,
+  # so a mistyped SERVER is diagnosed against the real answer instead of bare absence (CF-260).
+  if list_out=$(timeout 45 "$b" list 2>/dev/null) \
+     && printf '%s\n' "$list_out" | awk 'NF { print $1 }' | grep -Fxq -- "$SERVER"; then
     ok "server" "$SERVER reachable"
   else
-    bad "server" "$SERVER not listed by 'bunker list'"
+    listed=$(printf '%s\n' "${list_out:-}" | awk 'NF { names = names (names ? ", " : "") $1 } END { print names }')
+    bad "server" "$SERVER not listed by 'bunker list' (listed: ${listed:-nothing})"
   fi
 
   [ -n "$AGENT" ] || { bad "agent" "AGENT unset"; return 1; }

@@ -9615,5 +9615,57 @@ else
 fi
 rm -rf "$cf544"
 
+# CF-260: the `server` row of bunker-provision.sh must match the requested name as a WHOLE
+# TOKEN. The substring grep certified `probe-1` reachable against a client that listed only
+# `probe-11` — any shorter name sat inside some longer one. The fixture below feeds the REAL
+# provisioner a stub client whose only listed server is the decoy and demands the row FAIL
+# naming what the client actually listed. Unnumbered on purpose: the CF-198 census counts
+# numbered sections, and this is a gate arm (M4.S1), not a numbered row.
+say "M4 gate arm: provision server match is whole-token (CF-260)"
+cf260=$(mktemp -d)
+mkdir -p "$cf260/bin" "$cf260/fakeroot"
+cat > "$cf260/bin/bunker" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  list) printf '  probe-11  running  6h\n' ;;
+  info) echo "agent probe-1 6h" ;;
+  exec) exit 0 ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$cf260/bin/bunker"
+cat > "$cf260/provision.conf" <<CONF
+PROJECT=demo
+AGENT=probe-1
+SERVER=probe-1
+REPO=git@example.invalid:org/repo.git
+CONF
+cf260_out=$(env PATH="$cf260/bin:$PATH" HOME="$cf260/fakeroot" /bin/bash "$HERE/scripts/bunker-provision.sh" --config "$cf260/provision.conf" --check 2>&1); cf260_rc=$?
+if [ "$cf260_rc" -ne 0 ] \
+  && printf '%s\n' "$cf260_out" | grep -Fq '  FAIL  server — probe-1 not listed by' \
+  && printf '%s\n' "$cf260_out" | grep -Fq '(listed: probe-11)' \
+  && ! printf '%s\n' "$cf260_out" | grep -q '^  PASS  server'; then
+  say "  PASS  decoy hostname probe-11 does not certify requested probe-1 — the server row FAILs naming what the client listed"
+else
+  say "  FAIL  the server row accepted decoy probe-11 for requested probe-1 (rc $cf260_rc) — the match regressed to substring (CF-260 fixture)"; selftest_fail
+  printf '%s\n' "$cf260_out" | grep -E '^  (PASS|FAIL)  server' | sed 's/^/    | /'
+fi
+# Red control (CF-260 AC4): a copy of the script with the match reverted to the substring grep
+# (`grep -q` against the raw server name) must wrongly accept the decoy — proving this fixture
+# detects the defect instead of passing on any green. lib.sh rides along because the script
+# refuses to run without it beside itself.
+cp "$HERE/scripts/lib.sh" "$cf260/lib.sh"
+sed -e 's|^  if list_out=$(timeout 45 "$b" list 2>/dev/null) \\$|  if timeout 45 "$b" list 2>/dev/null \| grep -q -- "$SERVER"; then|' \
+    -e '\|grep -Fxq -- "\$SERVER"; then|d' \
+  "$HERE/scripts/bunker-provision.sh" > "$cf260/bunker-provision.sh"
+cf260_red=$(env PATH="$cf260/bin:$PATH" HOME="$cf260/fakeroot" /bin/bash "$cf260/bunker-provision.sh" --config "$cf260/provision.conf" --check 2>&1); cf260_red_rc=$?
+if printf '%s\n' "$cf260_red" | grep -Fq '  PASS  server — probe-1 reachable'; then
+  say "  PASS  reverted-substring control wrongly accepts decoy probe-11 for probe-1 (fixture detects CF-260)"
+else
+  say "  FAIL  the substring red-control did not accept the decoy (rc $cf260_red_rc) — the fixture can no longer detect CF-260"; selftest_fail
+  printf '%s\n' "$cf260_red" | grep -E '^  (PASS|FAIL)  server' | sed 's/^/    | /'
+fi
+rm -rf "$cf260"
+
 say ""
 [ "$fails" -eq 0 ] && finish 0 || finish 1
