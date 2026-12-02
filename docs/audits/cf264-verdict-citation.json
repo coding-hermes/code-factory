@@ -1,0 +1,28 @@
+{
+  "audit": "CF-264 verification-only close: docs vs crier-connect verdicts after the CF-214 host-route re-scope",
+  "measured_at_commit": "b5a970eed9b246879c1ab49b4237d835bf6f1a53",
+  "origin_main": "b5a970eed9b246879c1ab49b4237d835bf6f1a53",
+  "re_scope_ref": "8472e978 (board re-scope; original premise 7f9ca123-era, superseded by 384a842a)",
+  "docs_quotes": [
+    {"file": "docs/OPERATIONS.md", "line": 50, "quote": "an unsigned `200` yields `CRIER: CONNECTED` because the host route answered 200; `403`, `404` and `000` remain distinct `FAIL` rows. When a `bunker` client is available, the optional node-side signed probe is a separate `PASS  signed_read` row; without it, no signed read is claimed"},
+    {"file": "docs/OPERATIONS.md", "line": 232, "quote": "prints `CONNECTED` only on 200"},
+    {"file": "docs/ACCEPTANCE-PLAN.md", "line": 208, "quote": "`scripts/bunker-crier-connect.sh` reports CONNECTED only on a 200 inbox"}
+  ],
+  "script_arms": [
+    {"verdict": "CONNECTED", "file": "scripts/bunker-crier-connect.sh", "lines": "100-104", "evidence": "if [ \"$FAILED\" -ne 0 ]; then say \"CRIER: NOT CONNECTED ($FAILED)\"; elif [ \"${INBOX_200:-0}\" -eq 1 ]; then say \"CRIER: CONNECTED — $AGENT at $URL (inbox route returned 200)\""},
+    {"verdict": "UNVERIFIED exit 3", "file": "scripts/bunker-crier-connect.sh", "lines": "105-114", "evidence": "elif [ SIGNED_READ = 1 ] then say \"CRIER: UNVERIFIED — ... signed read succeeded but the required inbox route was not 200\" return 3; else say \"CRIER: UNVERIFIED — ... UNSIGNED read ...\" return 3"},
+    {"verdict": "NOT CONNECTED", "file": "scripts/bunker-crier-connect.sh", "lines": "96-99 and 115-116", "evidence": "if [ FAILED -ne 0 ]; then say \"CRIER: NOT CONNECTED ($FAILED)\"; fi; [ \"$FAILED\" -eq 0 ]"},
+    {"verdict": "distinct FAIL rows", "file": "scripts/bunker-crier-connect.sh", "lines": "52-56", "evidence": "200) ok inbox ...; 401) bad inbox ... 401 (authentication or agent signature refused); 403) bad ... 403 (owner mismatch or guard refused); 404) bad ... 404 (agent is genuinely not registered); 000) bad ... 000 (no answer ...)"}
+  ],
+  "no_contradiction_grep": {
+    "command": "grep -rn CONNECTED docs/",
+    "hits": [
+      "docs/OPERATIONS.md:50 (host-route conditional, signed read separate diagnostic row)",
+      "docs/OPERATIONS.md:232 (CONNECTED only on 200)",
+      "docs/ACCEPTANCE-PLAN.md:208 (CONNECTED only on a 200 inbox)",
+      "scripts/bunker-crier-connect.sh:14-15 and :100 (:comment, verdict)"
+    ],
+    "docs_hits_with_sentence_contradicting_script": 0
+  },
+  "fixture_reference": "CF-300 wave worker (cf-300-wave1 @664e89a3) adds unset-HOME / FAILED-init / missing-bunker-client fixtures for this script; merged separately under that row."
+}
