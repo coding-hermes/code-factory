@@ -86,6 +86,20 @@ WAIVERS: list[tuple[str, str, str]] = [
         " fixture; the `home` component is a scratch subdirectory, not a host"
         " home (lines 172, 199, 200, 209)",
     ),
+    (
+        "docs/audits/cf546-unit37-verdict-law-2026-11-26.md",
+        "grep -c '/home/kara' docs/handbook/appendices/units/37",
+        "quoted publish-gate preflight command of the CF-546 audit: it greps"
+        " the unit 37 page for the host-home spelling to prove the count is 0,"
+        " not a leak (line 132)",
+    ),
+    (
+        "docs/audits/code-factory-docs-2026-11-25-cf542-bus-worker.md",
+        "grep -c '/home/kara' docs/DESIGN.md",
+        "quoted preflight command of the CF-542 audit: it greps DESIGN.md and"
+        " specs/NODE.md for the host-home spelling to prove 0 matches, not a"
+        " leak (line 119)",
+    ),
     # --- handbook chapters ---
     (
         "docs/handbook/chapters/M8-safety.md",
