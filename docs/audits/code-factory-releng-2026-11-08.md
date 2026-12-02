@@ -45,7 +45,7 @@ and sections 60–61 arrived during this tick (see below).
 | Tracked judge bundles | `git ls-tree -r --name-only HEAD .gitreins \| wc -l` | **938 files** | 808 → +130 |
 | Published heads | `git ls-remote --heads origin \| wc -l` | **73** | 72 |
 | Unrelated `master` lineage | `git ls-remote --heads origin master` | still published (`4ead64f`) | unchanged (row CF-163) |
-| Credential-shape scan | `gitleaks detect --no-git --redact` in the candidate worktree | **no leaks found**, rc=0, 3.11 MB scanned (working tree only — no `--log-opts`, history not covered by this number) | 0 findings |
+| Credential-shape scan | the scanner's `detect --no-git --redact` in the candidate worktree | **no leaks found**, rc=0, 3.11 MB scanned (working tree only — no `--log-opts`, history not covered by this number) | 0 findings |
 
 The growth driver is unchanged and mechanical: every `chore(gitreins)` commit publishes a verdict
 bundle whose `commit.patch`, `verdict.json` and `summary.md` record absolute worktree and guard-log

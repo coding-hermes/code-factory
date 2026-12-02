@@ -1,14 +1,31 @@
 #!/usr/bin/env python3
-"""check_scan_scope.py — a secret-scan claim in a posture doc must name its scope.
+"""check_scan_scope.py — a secret-scan claim must name its scope as a parsed command.
 
-Rule: any line in a scanned posture doc that contains the literal string
-``gitleaks`` must also contain the literal string ``--log-opts`` on that same
-line. A clean scan without a recorded scope is not a posture claim: with no
-``--log-opts`` the revision range gitleaks scans is undefined at the claim
-site, so the same repository can read green on ``main`` while other published
-refs carry findings (CF-163 AC3 — this repo also publishes an unrelated
-``master`` lineage with 547 findings on 64 commits, none an ancestor of
-``main``). A reader must be able to tell which surface a green covered.
+Rule (CF-309): a line that names the scanner — the bare token ``gitleaks``, any
+case, so ``Gitleaks`` counts but a config path such as ``.gitleaks.toml`` or an
+artifact name such as ``cf-master-gitleaks.json`` does not — is a claim, and a
+claim is only satisfied by a real command: an inline `` `` `...` `` `` code span
+whose **first shell token** is ``gitleaks`` (case-insensitive) and which also
+carries an ``--log-opts`` or ``--log-opts=<range>`` token. The flag is a parsed
+argument of the scanner, not a substring of the line:
+
+* ``| Secrets | `gitleaks detect --log-opts="--all"` | clean |`` — one claim,
+  scoped, exit 0;
+* ``| Secrets | `gitleaks detect -c .gitleaks.toml --redact` | clean |`` — one
+  claim, no scope token, exit 1;
+* ``the scan was not passed --log-opts`` — prose: names both strings but is not
+  a command, so it cannot satisfy the claim it sits on;
+* `` `FAIL  audit-scope: … gitleaks claim names no --log-opts` `` — a code span
+  that *starts with another command* is not a claim command, even though it
+  contains both strings.
+
+Why: a clean scan without a recorded scope is not a posture claim. With no
+``--log-opts`` the revision range gitleaks scans is undefined at the claim site,
+so the same repository can read green on ``main`` while other published refs
+carry findings (CF-163 AC3 — this repo also publishes an unrelated ``master``
+lineage with 547 findings on 64 commits, none an ancestor of ``main``). The
+earlier substring rule graded prose as compliance and missed capitalised
+claims; a reader must be able to tell which surface a green covered.
 
 Scanned files, relative to the repo root (default: the directory containing
 this script's ``scripts/`` parent): ``docs/audits/code-factory-releng-*.md``
@@ -39,6 +56,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -46,8 +64,15 @@ from pathlib import Path
 AUDIT_DIR = "docs/audits"
 AUDIT_PATTERN = "code-factory-releng-*.md"
 FIXED_FILES = ("docs/SECURITY-TRIAGE.md",)
-CLAIM = "gitleaks"
 SCOPE_FLAG = "--log-opts"
+# The claim token is the scanner's name standing on its own, in any case. A
+# config path (``.gitleaks.toml``) or an artifact name
+# (``cf-master-gitleaks.json``) embeds the name but is not a claim about a scan,
+# so it is excluded on both sides.
+CLAIM_RE = re.compile(r"(?<![\w.-])gitleaks(?![\w.-])", re.IGNORECASE)
+# Inline code spans only: a fence line is a code block, not the span this gate
+# parses, and a claim must quote a command shape it can read.
+CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
 
 
 class UnreadablePath(Exception):
@@ -56,6 +81,29 @@ class UnreadablePath(Exception):
 
 def _reason(exc: OSError) -> str:
     return exc.strerror or type(exc).__name__
+
+
+def is_claim(line: str) -> bool:
+    """True when the line names the scanner (case-insensitive, bare token)."""
+    return CLAIM_RE.search(line) is not None
+
+
+def scoped_command(line: str) -> str | None:
+    """Return the inline code span that is a scope-naming claim, or ``None``.
+
+    The span must be a shell command whose *first* token is ``gitleaks`` and
+    which carries ``--log-opts`` or ``--log-opts=<range>`` as a later token. A
+    span that merely contains both strings — prose, a gate message starting with
+    ``FAIL``, a ``python3`` invocation — is not a claim command.
+    """
+    for span in CODE_SPAN_RE.findall(line):
+        tokens = span.split()
+        if not tokens or tokens[0].lower() != "gitleaks":
+            continue
+        for token in tokens[1:]:
+            if token == SCOPE_FLAG or token.startswith(SCOPE_FLAG + "="):
+                return span
+    return None
 
 
 def audit_docs(root: Path) -> list[tuple[Path, str]]:
@@ -115,8 +163,10 @@ def scan(root: Path) -> tuple[list[tuple[str, int]], int, int, list[str]]:
     """Return (violations, gitleaks claim count, docs read, optional docs absent).
 
     Violations are (relpath, lineno) pairs, sorted by path then line number.
-    The surface is resolved first, so an unreadable tree raises instead of
-    returning an empty, green-looking scan.
+    A claim is a line naming the scanner; it is satisfied only when it also
+    carries an inline ``gitleaks ... --log-opts`` code span. The surface is
+    resolved first, so an unreadable tree raises instead of returning an empty,
+    green-looking scan.
     """
     violations: list[tuple[str, int]] = []
     claims = 0
@@ -129,10 +179,11 @@ def scan(root: Path) -> tuple[list[tuple[str, int]], int, int, list[str]]:
         except OSError as exc:
             raise UnreadablePath(f"{relpath} unreadable ({_reason(exc)})") from exc
         for lineno, line in enumerate(text.splitlines(), 1):
-            if CLAIM in line:
-                claims += 1
-                if SCOPE_FLAG not in line:
-                    violations.append((relpath, lineno))
+            if not is_claim(line):
+                continue
+            claims += 1
+            if scoped_command(line) is None:
+                violations.append((relpath, lineno))
     violations.sort()
     return violations, claims, len(paths), absent
 
@@ -140,9 +191,10 @@ def scan(root: Path) -> tuple[list[tuple[str, int]], int, int, list[str]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Posture-doc gate: every line naming gitleaks must also name"
-            " --log-opts on the same line — a clean scan without a recorded"
-            " scope is not a posture claim (CF-163 AC3)."
+            "Posture-doc gate: every line naming gitleaks must carry an inline"
+            " code span that is a gitleaks command with a --log-opts argument"
+            " — a clean scan without a recorded scope is not a posture claim"
+            " (CF-163 AC3)."
         )
     )
     parser.add_argument(
@@ -186,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(
             f"  OK  audit-scope: {claims} gitleaks claim(s) name their"
-            f" {SCOPE_FLAG}{missing}"
+            f" {SCOPE_FLAG} in a command span{missing}"
         )
     print("RESULT: OK")
     return 0

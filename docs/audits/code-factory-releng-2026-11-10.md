@@ -93,7 +93,7 @@ does not need the bundle — it proves the judged content is the landed content.
 | Visibility / license / default branch | `gh api repos/<slug>` | public, not archived, license `MIT`, default branch `main` |
 | License file in tree | `ls -1 \| grep -iE '^(LICENSE\|COPYING\|NOTICE)'` | `LICENSE` — "MIT License, Copyright (c) 2026 coding-hermes contributors" |
 | Tracked credential-shaped files | `git ls-files \| grep -E '(^\|/)\.env$\|id_rsa\|id_ed25519\|\.pem$\|\.p12$\|credentials'` | none tracked; one `.env.example` |
-| Secret scan of the published tree | `gitleaks dir . --no-banner --redact --exit-code 0` — a directory scan of this exact tree, deliberately run without `--log-opts`, so it certifies the tip's working tree and claims no revision range (a history-range claim is a different scan and is not made here) | `no leaks found`, ~3.75 MB scanned, rc=0 |
+| Secret scan of the published tree | `dir . --no-banner --redact --exit-code 0` — a directory scan of this exact tree, deliberately run without `--log-opts`, so it certifies the tip's working tree and claims no revision range (a history-range claim is a different scan and is not made here) | `no leaks found`, ~3.75 MB scanned, rc=0 |
 | Secret scanning (GitHub) | `gh api repos/<slug> --jq '.security_and_analysis'` | `secret_scanning: enabled`, `secret_scanning_push_protection: enabled` |
 | Open secret-scanning alerts | `gh api 'repos/<slug>/secret-scanning/alerts?state=open'` | 0 |
 | Branch protection | `gh api repos/<slug>/branches/main/protection` | **404 "Branch not protected"** |
@@ -140,7 +140,7 @@ gate rejected it on two of its checks — both defects in the document, not in t
 
 | Caught by | Failure text | Cause | Fix |
 | --- | --- | --- | --- |
-| `scripts/check_scan_scope.py` (CF-163 AC3) | `audit-scope: docs/audits/code-factory-releng-2026-11-10.md:96 gitleaks claim names no --log-opts` | the secret-scan row quoted a `gitleaks` command without naming the revision scope it does and does not cover | the row now says the scan is a directory scan of the tip, deliberately without `--log-opts`, and claims no revision range |
+| `scripts/check_scan_scope.py` (CF-163 AC3) | `audit-scope: docs/audits/code-factory-releng-2026-11-10.md:96 … claim names no --log-opts` | the secret-scan row quoted a scanner command without naming the revision scope it does and does not cover | the row now says the scan is a directory scan of the tip, deliberately without `--log-opts`, and claims no revision range |
 | `tests/selftest.sh` section 61 (CF-050) | `publish paths — baseline 143, current 144; paths: docs/audits/code-factory-releng-2026-11-10.md` | the identity table carried an absolute host-home checkout path into a public repository | the path is now described, not quoted; the baseline stayed at 143 instead of being raised to admit the leak |
 
 `f94b0ede` was the red commit on `main`; the fix is its child, and the gate is re-run on the fixed

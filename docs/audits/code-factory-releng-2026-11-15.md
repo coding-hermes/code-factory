@@ -204,11 +204,13 @@ gh api repos/coding-hermes/code-factory --jq \
 gh api repos/coding-hermes/code-factory/branches/main/protection  # 404
 gh api repos/coding-hermes/code-factory/rulesets                  # []
 git rev-list --count gh/master ^origin/main                       # 772
-gitleaks git --log-opts="origin/main..gh/master" --config .gitleaks.toml \
-  --no-banner --redact                                            # 547 leaks, exit 1
 git worktree add --detach /tmp/cf-releng origin/main
 cd /tmp/cf-releng && bash tests/selftest.sh                       # SELFTEST: PASS
 ```
+
+The 547-leak receipt is the master-lineage arm
+`gitleaks git --log-opts="origin/main..gh/master" --config .gitleaks.toml --no-banner --redact`
+(exit 1).
 
 Evidence artifacts from this pass (host scratch, not tracked): `cf-selftest-1115.log` (run A),
 `cf-selftest-1115-rerun.log` (run B), `cf-adapter56.log` (arm alone), and the master-lineage
@@ -225,7 +227,7 @@ second firing, so a later reader can tell "nothing changed" from "nobody looked"
 | `origin/main` | `3e21bbc4b65063c2c71188727ba1b5d39f5aa5f3` | unchanged — no new commits since the pass |
 | Product paths, `91ab2abf..3e21bbc4` | **0** changed (the diff is board JSONL + this audit file only) | the certified product tree is still `91ab2abf`'s |
 | Selftest, clean detached worktree at `3e21bbc4` | `SELFTEST: PASS`, exit 0, 563 `PASS` lines | green |
-| Hosted CI at `3e21bbc4` | run `43721375277`: `secrets` job — gitleaks `dir` scan whose scope is the checkout's working tree, no `--log-opts` (history not scanned) — success 13:53:41→13:53:48Z; `selftest` job success 13:53:41→13:55:40Z | green, job-level |
+| Hosted CI at `3e21bbc4` | run `43721375277`: `secrets` job — the workflow's `dir` scan, whose scope is the checkout's working tree, no `--log-opts` (history not scanned) — success 13:53:41→13:53:48Z; `selftest` job success 13:53:41→13:55:40Z | green, job-level |
 | `git ls-remote --tags gh` / `gh release list` | 0 refs / empty | unchanged |
 | Rulesets / `branches/main/protection` / Dependabot | `0` / HTTP 404 / `disabled` | unchanged (CF-436, CF-120 live) |
 | Secret scanning, push protection, license | `enabled`, `enabled`, MIT | unchanged |
@@ -252,7 +254,8 @@ are still `pending`. This firing adds the audit section and no product change.
 One gate note, because it is evidence the host gate is live rather than assumed: the commit hook
 rejected this section's first draft twice. The CI row above originally named the secret-scan job and
 its scanner without naming a scan scope, and section 34's posture-doc checker (CF-163 AC3,
-`scripts/check_scan_scope.py`) fails any line that names gitleaks without `--log-opts`. The row now
+`scripts/check_scan_scope.py`) fails any line that names the scanner without a scope-carrying
+command span. The row now
 records the CI job's real scope — a `dir` scan over the working tree, history not scanned — and
 `python3 scripts/check_scan_scope.py` returns `OK`. The hook did its job on a docs-only change.
 

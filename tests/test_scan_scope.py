@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hermetic coverage for the scan-scope gate's surface resolution (CF-307).
+"""Hermetic coverage for the scan-scope gate: surface resolution, claim token, scope argument.
 
 ``check_scan_scope.py`` is a posture gate, so its own failure path has to be
 falsifiable: the pre-CF-307 code resolved its surface with ``Path.glob()`` and
@@ -10,9 +10,20 @@ found`` — a green the tool never measured. Every arm below builds its own
 output line names the reason, so "surface read and empty" can never be
 confused with "surface could not be read".
 
+The rule the gate grades (CF-309): a line is a claim when it names the scanner
+— the bare token ``gitleaks``, any case — and a claim passes only when it also
+carries an inline code span that is a *command*: first shell token
+``gitleaks``, plus an ``--log-opts`` / ``--log-opts=<range>`` token. Both
+directions are armed below, so neither a capitalised claim nor prose that names
+the flag can pass, and neither can a code span that starts with another command.
+
 Arms: (a) unreadable ``docs/audits`` -> 2, (b) dangling fixed-file symlink -> 2,
 (c) root one level off -> 2, (d) readable but empty surface -> 0 and it says so,
-(e) an unscoped claim -> 1, (f) a scoped claim -> 0.
+(e) an unscoped claim -> 1, (f) a scoped claim -> 0, (g) an absent optional file
+is named, (h) a capitalised ``Gitleaks`` claim -> 1, (i) prose naming the flag
+with no command -> 1, (j) a code span that starts with another command -> 1,
+(k) the command span's own case is ignored -> 0, (l) a compliant span beside an
+unscoped one passes, (m) a config path alone is not a claim.
 """
 
 from __future__ import annotations
@@ -31,6 +42,11 @@ import check_scan_scope  # noqa: E402
 
 UNSCOPED = "| Secrets | `gitleaks detect -c .gitleaks.toml --redact` | clean |"
 SCOPED = '| Secrets | `gitleaks detect --log-opts="--all"` | clean |'
+CAPITALISED = "| Secrets | `Gitleaks detect -c .gitleaks.toml --redact` | clean |"
+SCOPED_CAPS = "| Secrets | `GITLEAKS git --log-opts=origin/main` | clean |"
+PROSE = "The scan was reported clean, though gitleaks was not passed --log-opts here."
+OTHER_COMMAND = "`FAIL  audit-scope: docs/x.md:1 gitleaks claim names no --log-opts`"
+CONFIG_ONLY = "Config path: `.gitleaks.toml` (this line runs no scan)."
 
 
 class ScanScopeSurface(unittest.TestCase):
@@ -150,7 +166,10 @@ class ScanScopeSurface(unittest.TestCase):
         self.doc(root, SCOPED)
         rc, out = self.run_gate(root)
         self.assertEqual(rc, 0, out)
-        self.assertIn("OK  audit-scope: 1 gitleaks claim(s) name their --log-opts", out)
+        self.assertIn(
+            "OK  audit-scope: 1 gitleaks claim(s) name their --log-opts in a command span",
+            out,
+        )
         self.assertIn("RESULT: OK", out)
 
     def test_g_absent_optional_file_is_named_not_silent(self):
@@ -159,6 +178,71 @@ class ScanScopeSurface(unittest.TestCase):
         rc, out = self.run_gate(root)
         self.assertEqual(rc, 0, out)
         self.assertIn("docs/SECURITY-TRIAGE.md not present — not read", out)
+
+    def test_h_capitalised_claim_is_a_claim(self):
+        root = self.tree("h")
+        self.doc(root, CAPITALISED)
+        rc, out = self.run_gate(root)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(
+            "FAIL  audit-scope: docs/audits/code-factory-releng-fixture.md:1"
+            " gitleaks claim names no --log-opts",
+            out,
+        )
+        # The pre-CF-309 substring rule counted 0 claims here and passed.
+        self.assertNotIn("0 gitleaks claim(s)", out)
+        self.assertIs(check_scan_scope.is_claim(CAPITALISED), True)
+
+    def test_i_prose_naming_the_flag_is_not_compliance(self):
+        root = self.tree("i")
+        self.doc(root, PROSE)
+        rc, out = self.run_gate(root)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("RESULT: FAIL (1 violation(s))", out)
+        # Both literals are on the line, so the old substring rule read it green.
+        self.assertIn("gitleaks", PROSE)
+        self.assertIn("--log-opts", PROSE)
+        self.assertIsNone(check_scan_scope.scoped_command(PROSE))
+
+    def test_j_code_span_starting_with_another_command_fails(self):
+        root = self.tree("j")
+        self.doc(root, OTHER_COMMAND)
+        rc, out = self.run_gate(root)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(
+            "docs/audits/code-factory-releng-fixture.md:1 gitleaks claim names no --log-opts",
+            out,
+        )
+        self.assertIsNone(check_scan_scope.scoped_command(OTHER_COMMAND))
+
+    def test_k_command_span_case_is_ignored(self):
+        root = self.tree("k")
+        self.doc(root, SCOPED_CAPS)
+        rc, out = self.run_gate(root)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(
+            "OK  audit-scope: 1 gitleaks claim(s) name their --log-opts in a command span",
+            out,
+        )
+        self.assertEqual(
+            check_scan_scope.scoped_command(SCOPED_CAPS),
+            "GITLEAKS git --log-opts=origin/main",
+        )
+
+    def test_l_compliant_span_beside_unscoped_span_passes(self):
+        root = self.tree("l")
+        self.doc(root, UNSCOPED + " then " + SCOPED)
+        rc, out = self.run_gate(root)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("RESULT: OK", out)
+
+    def test_m_config_path_alone_is_not_a_claim(self):
+        root = self.tree("m")
+        self.doc(root, CONFIG_ONLY)
+        rc, out = self.run_gate(root)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("0 gitleaks claim(s)", out)
+        self.assertIs(check_scan_scope.is_claim(CONFIG_ONLY), False)
 
 
 if __name__ == "__main__":

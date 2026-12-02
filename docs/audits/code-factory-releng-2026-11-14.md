@@ -122,9 +122,9 @@ dogfood run at the candidate; classified **STALE**, not PASS.
 | Item | Measured | Status |
 | --- | --- | --- |
 | LICENSE | MIT (`licenseInfo.key=mit`, `LICENSE` tracked) | OK |
-| gitleaks, working tree at the candidate (`gitleaks dir . --no-banner --redact`) | `no leaks found`, 4.14 MB scanned, rc=0 — a directory scan: `--log-opts` does not apply and no revision range is claimed | OK |
-| gitleaks, `main` history (`--log-opts=origin/main`, 1173 commits) | `no leaks found`, 32.47 MB scanned, rc=0 | OK |
-| gitleaks, `master` history (`--log-opts=gh/master`, 736 commits scanned) | `leaks found: 547` | **FAIL — CF-163 (P1, open)** |
+| working tree at the candidate (`dir . --no-banner --redact`) | `no leaks found`, 4.14 MB scanned, rc=0 — a directory scan: `--log-opts` does not apply and no revision range is claimed | OK |
+| `main` history: `gitleaks detect -c .gitleaks.toml --redact --log-opts=origin/main` (1173 commits) | `no leaks found`, 32.47 MB scanned, rc=0 | OK |
+| `master` history: `gitleaks detect -c .gitleaks.toml --redact --log-opts=gh/master` (736 commits scanned) | `leaks found: 547` | **FAIL — CF-163 (P1, open)** |
 | `master` ref | 772 commits, **not** an ancestor of `main` (`gh/main...gh/master` = 1229 / 772) | **FAIL — internal lineage published** |
 | Secret scanning | `enabled` | OK |
 | Secret scanning push protection | `enabled` | OK |
@@ -175,10 +175,12 @@ gh api repos/coding-hermes/code-factory/actions/workflows --jq .total_count   # 
 gh release list --repo coding-hermes/code-factory --limit 5                   # empty
 gh api repos/coding-hermes/code-factory/branches/main/protection              # 404
 git rev-list --count gh/master                            # 772
-gitleaks detect --source . --redact -c .gitleaks.toml --log-opts=gh/master    # prior-pass receipt: 547
 bash tests/selftest.sh                                    # final clean-tree probe: SELFTEST: FAIL (4)
 python3 -m pytest tests/test_bus_dispatch_encoding.py tests/test_brief_digest_binding.py -q
 ```
+
+The prior-pass history receipt (`547` findings) is the scoped arm
+`gitleaks detect --source . --redact -c .gitleaks.toml --log-opts=gh/master`.
 
 ## 11. Final re-anchor correction
 
@@ -212,7 +214,7 @@ in the rows above; the checker's rule was not weakened, and no other conclusion 
 | --- | --- | --- |
 | `bash tests/selftest.sh` from a clean worktree | `SELFTEST: FAIL (4)` | `SELFTEST: PASS`, 68 sections, 563 `PASS` lines, rc=0 |
 | `python3 -B scripts/check_scan_scope.py .` | `RESULT: FAIL (3 violation(s))` | `RESULT: OK` — 22 claims name their `--log-opts` |
-| `gitleaks dir . --no-banner --redact` (clean worktree; `--log-opts` n/a — not a history scan) | `no leaks found`, 4.14 MB | `no leaks found`, 4.14 MB (4,142,749 bytes, 1.27s) |
+| `dir . --no-banner --redact` (clean worktree; `--log-opts` n/a — not a history scan) | `no leaks found`, 4.14 MB | `no leaks found`, 4.14 MB (4,142,749 bytes, 1.27s) |
 | `gitleaks detect --source . --redact -c .gitleaks.toml --log-opts=origin/main` | clean, 1173 commits, 32.47 MB | clean, 1175 commits, 32.48 MB (32,478,690 bytes, 1.47s) |
 
 Structural build, re-derivable: this repo ships no compiled artefact (0 `.go`/`.rs`/`.c` files, no

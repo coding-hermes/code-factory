@@ -36,7 +36,7 @@ re-measured this tick; no perf claim is made here.
 `gh run list --repo coding-hermes/code-factory --limit 3` → `[]` — the documented healthy
 no-Actions state, not a finding.
 
-## Landed: CF-163 AC3 (one gitleaks claim must name its `--log-opts` scan scope)
+## Landed: CF-163 AC3 (one scan claim must name its scope on the same line)
 
 Commit `5794a4927f60d35e35d51bf4cc54377e6902da1f`, merged forward as `f121ed3`
 (`--no-ff` so the judged commit stays an ancestor and its verdict stays commit-bound).
@@ -45,7 +45,7 @@ Four files:
 
 | file | change |
 |---|---|
-| `scripts/check_scan_scope.py` | new stdlib gate: every line in `docs/audits/code-factory-releng-*.md` and `docs/SECURITY-TRIAGE.md` that mentions `gitleaks` must carry `--log-opts` on the same line; exit 1 with a named `FAIL audit-scope: <path>:<line>` row per violation, 0 clean, 2 unreadable path |
+| `scripts/check_scan_scope.py` | new stdlib gate: every line in `docs/audits/code-factory-releng-*.md` and `docs/SECURITY-TRIAGE.md` that names the scanner must carry an `--log-opts` argument on the same line (CF-309 later tightened the argument to a parsed command span, e.g. `gitleaks detect --log-opts="--all"`); exit 1 with a named `FAIL audit-scope: <path>:<line>` row per violation, 0 clean, 2 unreadable path |
 | `tests/selftest.sh` | new section 34 with three arms: green on the real tree, named red on an unscoped fixture, green once the fixture names its scope |
 | `docs/audits/code-factory-releng-2026-11-04-CF-161.md` | `Secrets in history` row now records the all-refs arm (`--log-opts="--all"` → 547 findings in 64 commits, 64/64 not ancestors of `main`) beside the main-only arm (0 findings), plus a disclosed correction note |
 | `docs/audits/code-factory-releng-2026-11-04-CF-163.md` | the scope-correction sentence now names that the historical arm carried no `--log-opts` |
@@ -55,7 +55,7 @@ Evidence, all re-run by the foreman at the landed tree:
 | check | command | result |
 |---|---|---|
 | red on the pre-fix tree | `python3 scripts/check_scan_scope.py <pre-fix copies at 1aeb0c7>` | `RESULT: FAIL (2 violation(s))`, rc=1, naming `CF-161.md:25` and `CF-163.md:66` |
-| green on the fixed tree | `python3 scripts/check_scan_scope.py .` | `OK  audit-scope: 3 gitleaks claim(s) name their --log-opts` / `RESULT: OK`, rc=0 |
+| green on the fixed tree | `python3 scripts/check_scan_scope.py .` | `OK  audit-scope: 3 … claim(s) name their --log-opts` / `RESULT: OK`, rc=0 |
 | unreadable path | `python3 scripts/check_scan_scope.py /nonexistent` | `RESULT: FAIL (unreadable path)`, rc=2 |
 | shell syntax | `bash -n tests/selftest.sh` | rc=0 |
 
@@ -159,7 +159,7 @@ tick, whose scope is the format leg.
 | Lint | `ruff check .` | `All checks passed!` |
 | Format | `ruff format --check .` | `15 files already formatted` |
 | Shell parse | `for f in $(git ls-files '*.sh') scripts/boardctl; do bash -n "$f"; done` | 0 failures |
-| Secret scan (working tree) | `gitleaks detect -c .gitleaks.toml --redact --no-git` — files-only mode, so no `--log-opts` range applies | `no leaks found`, 1.07 MB scanned |
+| Secret scan (working tree) | the scanner's `detect -c .gitleaks.toml --redact --no-git` — files-only mode, so no `--log-opts` range applies | `no leaks found`, 1.07 MB scanned |
 | Actions | `gh run list --repo coding-hermes/code-factory --limit 3` | `[]` — the documented no-Actions state, not a failure |
 
 ### Public posture, re-measured at review time

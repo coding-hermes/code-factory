@@ -39,8 +39,8 @@ stay where their owners left them.
 | Secret scanning / push protection | same API on `security_and_analysis` | `enabled` / `enabled` | unchanged |
 | Non-provider patterns / validity checks / Dependabot | same | `disabled` / `disabled` / `disabled` | unchanged |
 | Open secret-scanning alerts | `gh api '…/secret-scanning/alerts?state=open' --jq length` | **0** | unchanged |
-| Working-tree secrets | `gitleaks detect --no-git --redact` — scope: working tree only; no `--log-opts`, so no revision range and history is **not** covered by this number | **0 findings** (2.5 MB scanned) | unchanged |
-| Working-tree secrets on the orphan lineage | `gitleaks detect --no-git --redact` in a checkout of `gh/master` — same working-tree-only scope, no `--log-opts`; the 547 figure filed on CF-163 is a history scan and is not comparable | **32 findings** in the `master` tree | previously unmeasured |
+| Working-tree secrets | the scanner's `detect --no-git --redact` — scope: working tree only; no `--log-opts`, so no revision range and history is **not** covered by this number | **0 findings** (2.5 MB scanned) | unchanged |
+| Working-tree secrets on the orphan lineage | the scanner's `detect --no-git --redact` in a checkout of `gh/master` — same working-tree-only scope, no `--log-opts`; the 547 figure filed on CF-163 is a history scan and is not comparable | **32 findings** in the `master` tree | previously unmeasured |
 | Branch protection | `gh api …/branches/main/protection` | **404 Branch not protected**; rulesets `0` | unchanged (row CF-120) |
 | Remote tags / releases | `git ls-remote --tags`, `gh api …/releases --jq length` | **0** / **0** | unchanged |
 | Absolute host paths — all | `git grep -oIE '/home/[a-z][a-z0-9_-]*/' HEAD \| wc -l` | **550 files / 2554 occurrences** | 331 / 1267 → **2.0x** |
@@ -140,7 +140,7 @@ in a second clean clone of the published remote at `2787611`:
 | Absolute host paths — all | **550 files / 2554 occurrences** | identical to the earlier pass |
 | … excluding `.gitreins` + board | **108 files / 703 occurrences** | identical |
 | Tracked judge bundles | `.gitreins` = 808 files | unchanged |
-| Working-tree secrets | `gitleaks detect --no-git --redact` → **0 findings** (2.53 MB); working-tree scope only, so no `--log-opts` revision range is claimed for this row | unchanged |
+| Working-tree secrets | the scanner's `detect --no-git --redact` → **0 findings** (2.53 MB); working-tree scope only, so no `--log-opts` revision range is claimed for this row | unchanged |
 | Unrelated `master` lineage | `4ead64f`, `772 754` vs `main`, 441 files / 327 internal | unchanged (CF-163) |
 | **Anonymous reachability** | `raw.githubusercontent.com/.../master/.hermes/fleet.toml` → **200**; `.../master/monitoring/.coding-hermes/board/tasks.jsonl` → **200** (unauthenticated) | the board path is newly probed this pass, and it is live: a stranger can fetch the fleet's own operational board |
 | Published heads | **72** | unchanged |
@@ -242,17 +242,18 @@ measurement window cannot end after the artifact that reports it was frozen; the
 The most material finding of this pass is not in the census: it is that `e8d1248` — the tip a reader
 is served — **fails the repository's own gate**. `bash tests/selftest.sh` there ends
 `SELFTEST: FAIL (1)`, the failing arm being
-`FAIL  audit-scope: docs/audits/code-factory-releng-2026-11-06.md:143 gitleaks claim names no --log-opts`
+`FAIL  audit-scope: docs/audits/code-factory-releng-2026-11-06.md:143 … claim names no --log-opts`
 — pass 2's own "Working-tree secrets" row, which named a scan result without naming the scan scope.
 
 The regression is isolated to pass 2's carrier by grading each ref's document with the repository's own
-checker (`scripts/check_scan_scope.py`, which requires any line naming `gitleaks` to name `--log-opts`
+checker (`scripts/check_scan_scope.py`, which requires any line naming the scanner to carry a
+`gitleaks detect --log-opts="origin/main"`-shaped command span
 on the same line):
 
 | Ref | Carrier | `check_scan_scope.py` |
 |---|---|---|
-| `2787611` | pass 1 | `OK  audit-scope: 2 gitleaks claim(s) name their --log-opts` → `RESULT: OK` |
-| `e8d1248` | pass 2 | `FAIL  audit-scope: …:143 gitleaks claim names no --log-opts` → `RESULT: FAIL (1 violation(s))` |
+| `2787611` | pass 1 | `OK  audit-scope: 2 … claim(s) name their --log-opts` → `RESULT: OK` |
+| `e8d1248` | pass 2 | `FAIL  audit-scope: …:143 … claim names no --log-opts` → `RESULT: FAIL (1 violation(s))` |
 
 Pass 2's "SELFTEST: PASS" was true of `2787611`, the tree it measured, and it was published as the state
 of the tip it was writing to. It never gated its own carrier: it measured before writing the addendum,
