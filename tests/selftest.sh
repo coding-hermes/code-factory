@@ -9872,6 +9872,90 @@ else
   say "  PASS  CF-271 pre-fix control: both runs share $(basename "$cf271/stale/node-status.json") and at least one graded a body it never fetched (A rc $cf271_arc, B rc $cf271_brc) — the collision this row closes"
 fi
 rm -rf "$cf271"
+# CF-284: the operator docs must describe the SHIPPED claude-code installer, not the
+# pre-CF-225 refusal. The installer installs the pin and reads the version back
+# (scripts/harness/install-claude-code.sh:458–512, readback :497–503); a missing
+# credential is a --turn SKIP (exit 3), never an install refusal. This arm is
+# unnumbered on purpose: a consistency pin, not a new acceptance section.
+say "operator docs match the shipped claude-code installer (CF-284)"
+cf284=$(mktemp -d)
+cf284_line_has() {
+  sed -n "${1}p" "$HERE/scripts/harness/install-claude-code.sh" | grep -Fq -- "$2"
+}
+cf284_check_docs() {
+  local root="$1" fail=0 f n
+  for f in docs/OPERATIONS.md docs/THREAT-MODEL.md; do
+    n=$(grep -c -- 'install-claude-code' "$root/$f" 2>/dev/null || true)
+    if [ "$n" != 3 ]; then
+      printf '  %s: %s install-claude-code mentions (want 3)\n' "$f" "$n"
+      fail=1
+    fi
+  done
+  while IFS= read -r stale; do
+    if grep -Fq -- "$stale" "$root/docs/OPERATIONS.md" "$root/docs/THREAT-MODEL.md" 2>/dev/null; then
+      printf '  stale claim still present: %s\n' "$stale"
+      fail=1
+    fi
+  done <<'CF284_STALE'
+`--apply` separately refuses at lines 33–39
+explicitly mark their install ladders unverified; their `--apply` paths refuse
+Claude Code prerequisite check/refusal
+`install-claude-code.sh:30`
+`scripts/harness/install-claude-code.sh` lines 1–6, 33–40
+`scripts/harness/install-claude-code.sh` lines 33–40
+Claude Code `--apply` paths separately refuse
+CF284_STALE
+  while IFS='|' read -r rel fixed; do
+    if ! grep -Fq -- "$fixed" "$root/$rel" 2>/dev/null; then
+      printf '  missing corrected claim in %s: %s\n' "$rel" "$fixed"
+      fail=1
+    fi
+  done <<'CF284_FIXED'
+docs/OPERATIONS.md|installs `@anthropic-ai/claude-code@2.1.318`
+docs/OPERATIONS.md|then reads the version back
+docs/OPERATIONS.md|A missing credential is a `--check` note
+docs/THREAT-MODEL.md|measured ladders install
+docs/THREAT-MODEL.md|installs its pinned package
+docs/THREAT-MODEL.md|`--apply` installs the pin
+specs/HARNESS.md|tests/harness-conformance.sh --only claude-code
+specs/HARNESS.md|HARNESS CONFORMANCE: PASS
+CF284_FIXED
+  while IFS='|' read -r line needle; do
+    if ! cf284_line_has "$line" "$needle"; then
+      printf '  cited script line %s no longer carries: %s\n' "$line" "$needle"
+      fail=1
+    fi
+  done <<'CF284_LINES'
+195|contract:ambient
+382|warn "auth"
+401|note "auth
+458|do_apply() {
+486|npm install --global --prefix
+499|version_readback
+538|SKIP  turn
+CF284_LINES
+  return "$fail"
+}
+if cf284_check_docs "$HERE" >"$cf284/green" 2>&1; then
+  say "  PASS  OPERATIONS/THREAT-MODEL carry 3 installer mentions each; stale refusal claims are absent; corrected install/readback/SKIP claims and cited script lines resolve"
+else
+  say "  FAIL  the operator docs still disagree with scripts/harness/install-claude-code.sh"
+  selftest_fail
+  sed 's/^/    | /' "$cf284/green"
+fi
+# Red control: the same checker against the pre-fix docs. It must fail, and the
+# first named stale claim is what the lane was raised on.
+mkdir -p "$cf284/pre/docs" "$cf284/pre/specs"
+for cf284_f in docs/OPERATIONS.md docs/THREAT-MODEL.md specs/HARNESS.md; do
+  git -C "$HERE" show "ac695b30:$cf284_f" > "$cf284/pre/$cf284_f" 2>/dev/null || true
+done
+if cf284_check_docs "$cf284/pre" >"$cf284/red" 2>&1; then
+  say "  FAIL  pre-fix ac695b30 doc set passed the CF-284 checker (the arm is vacuous)"
+  selftest_fail
+else
+  say "  PASS  pre-fix ac695b30 doc set fails the same checker: $(head -1 "$cf284/red" | sed 's/^  //')"
+fi
+rm -rf "$cf284"
 
 say ""
 [ "$fails" -eq 0 ] && finish 0 || finish 1
