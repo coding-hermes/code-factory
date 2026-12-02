@@ -2243,33 +2243,100 @@ for arm in ("red", "green", "zero", "missing", "malformed", "nonobject", "event-
     elif arm == "event-drift":
         with (target / "events.jsonl").open("ab") as stream:
             stream.write(b"\n")
+# CF-326 arms: corrupt-identical events, a row with an unparseable id, and a
+# doubly-empty board. published-corrupt / published-empty are separate published
+# copies so the shared published board stays clean for the other arms.
+corrupt = fixture / "published-corrupt"
+shutil.copytree(published, corrupt)
+(corrupt / "events.jsonl").write_bytes(b'{"event_type": "created"\n')
+empty_published = fixture / "published-empty"
+shutil.copytree(published, empty_published)
+(empty_published / "tasks.jsonl").write_bytes(b"")
+for arm, source in (
+    ("corrupt-events", corrupt),
+    ("bad-id", published),
+    ("empty-both", empty_published),
+):
+    target = fixture / arm / board
+    target.mkdir(parents=True)
+    for name in ("tasks.jsonl", "events.jsonl"):
+        shutil.copyfile(source / name, target / name)
+    if arm == "bad-id":
+        mutated = lines.copy()
+        row = dict(records[1])
+        del row["id"]
+        mutated[1] = (json.dumps(row) + "\n").encode()
+        (target / "tasks.jsonl").write_bytes(b"".join(mutated))
 PY
 then
   read -r flipped deleted red_count published_count < "$tmpd/expected"
-  for arm in red green zero missing malformed nonobject event-drift; do
+  # CF-326 adds four arms: corrupt-identical events on both sides (parse, not
+  # hash), a task row whose id is unparseable (counted as divergent, reason
+  # named), a doubly-empty board (exactly one verdict), and usage errors (exit 2
+  # with usage, distinct from drift). corrupt-events / empty-both carry their own
+  # published copy; usage arms name no workdir at all.
+  for arm in red green zero missing malformed nonobject event-drift \
+    corrupt-events bad-id empty-both usage-flag usage-path; do
     expected_rc=1
     expected_result='RESULT: DRIFT ('
+    pubdir="$tmpd/published"
     case "$arm" in
       red) expected="FAIL  board rows — $red_count vs $published_count rows; 2 divergent ids: " ;;
       green) expected_rc=0; expected_result='RESULT: OK'; expected="PASS  board rows — $published_count vs $published_count rows; 0 divergent ids: none" ;;
-      zero) expected='FAIL  board rows — tasks.jsonl has 0 rows' ;;
+      zero) expected='FAIL  board rows — tasks.jsonl has 0 rows on workdir' ;;
       missing) expected='FAIL  workdir files — events.jsonl:' ;;
       malformed) expected='FAIL  workdir tasks.jsonl line 2 — invalid JSON:' ;;
       nonobject) expected='FAIL  workdir tasks.jsonl line 2 — expected JSON object' ;;
       event-drift) expected='FAIL  byte parity events.jsonl — bytes differ' ;;
+      corrupt-events) pubdir="$tmpd/published-corrupt"; expected='FAIL  workdir events.jsonl line 1 — invalid JSON:' ;;
+      bad-id) expected='FAIL  workdir tasks.jsonl line 2 — missing or invalid id' ;;
+      empty-both) pubdir="$tmpd/published-empty"; expected='FAIL  board rows — tasks.jsonl has 0 rows on workdir and published' ;;
+      usage-flag) expected_rc=2; expected='usage:'; expected_result='' ;;
+      usage-path) expected_rc=2; expected='not a readable directory'; expected_result='' ;;
     esac
-    out=$(python3 -B "$HERE/scripts/board_drift.py" check --workdir "$tmpd/$arm" \
-      --published-dir "$tmpd/published" 2>&1); rc=$?
+    case "$arm" in
+      usage-flag)
+        out=$(python3 -B "$HERE/scripts/board_drift.py" check --bogus-flag 2>&1); rc=$? ;;
+      usage-path)
+        out=$(python3 -B "$HERE/scripts/board_drift.py" check --workdir "$tmpd/no-such-dir" 2>&1); rc=$? ;;
+      *)
+        out=$(python3 -B "$HERE/scripts/board_drift.py" check --workdir "$tmpd/$arm" \
+          --published-dir "$pubdir" 2>&1); rc=$? ;;
+    esac
     if [ "$rc" -eq "$expected_rc" ] \
       && printf '%s\n' "$out" | grep -Fq "$expected" \
-      && printf '%s\n' "$out" | grep -Fq "$expected_result" \
+      && { [ -z "$expected_result" ] || printf '%s\n' "$out" | grep -Fq "$expected_result"; } \
       && ! printf '%s\n' "$out" | grep -Fq 'Traceback (most recent call last)'; then
-      if [ "$arm" = red ] \
-        && { ! printf '%s\n' "$out" | grep -Fq "$flipped: workdir=pending published=complete" \
-          || ! printf '%s\n' "$out" | grep -Fxq "FAIL  board missing ids — $deleted" \
-          || ! printf '%s\n' "$out" | grep -E "^FAIL  board rows —" | grep -Fq "$flipped" \
-          || ! printf '%s\n' "$out" | grep -E "^FAIL  board rows —" | grep -Fq "$deleted"; }; then
-        say "  FAIL  publish-drift red fixture omitted a divergent id"; selftest_fail
+      extra=0
+      case "$arm" in
+        red)
+          if { ! printf '%s\n' "$out" | grep -Fq "$flipped: workdir=pending published=complete" \
+            || ! printf '%s\n' "$out" | grep -Fxq "FAIL  board missing ids — $deleted" \
+            || ! printf '%s\n' "$out" | grep -E "^FAIL  board rows —" | grep -Fq "$flipped" \
+            || ! printf '%s\n' "$out" | grep -E "^FAIL  board rows —" | grep -Fq "$deleted"; }; then
+            extra=1
+          fi ;;
+        corrupt-events)
+          # Identical corruption must fail on BOTH parsed sides, not only parity.
+          printf '%s\n' "$out" | grep -Fq 'FAIL  published events.jsonl line 1 — invalid JSON:' || extra=1 ;;
+        bad-id)
+          # The unparseable id is counted as divergent with its reason named.
+          printf '%s\n' "$out" | grep -E "^FAIL  board rows —" | grep -Fq 'workdir:line 2 missing or invalid id' || extra=1 ;;
+        empty-both)
+          # Exactly one verdict for the doubly-empty board — no FAIL/PASS pair.
+          [ "$(printf '%s\n' "$out" | grep -Fc 'board rows')" -eq 1 ] || extra=1
+          printf '%s\n' "$out" | grep -Fq 'PASS  board rows' && extra=1 ;;
+        usage-flag)
+          printf '%s\n' "$out" | grep -Fq 'board_drift.py' || extra=1 ;;
+        usage-path)
+          printf '%s\n' "$out" | grep -Fq 'usage:' || extra=1 ;;
+      esac
+      if [ "$extra" -eq 1 ]; then
+        case "$arm" in
+          red) say "  FAIL  publish-drift red fixture omitted a divergent id" ;;
+          *) say "  FAIL  publish-drift $arm fixture: named sub-assertion failed" ;;
+        esac
+        selftest_fail
         printf '%s\n' "$out"
       else
         say "  PASS  publish-drift $arm fixture, exit $rc"

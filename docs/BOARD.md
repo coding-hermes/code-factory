@@ -116,27 +116,30 @@ must already be current; the check never fetches):
 python3 scripts/board_drift.py check --workdir <path> --ref origin/main
 ```
 
-PASS means both board files are readable and byte-identical to the published ref, the task
-census agrees, and the workdir's HEAD is an ancestor of that ref **as resolved in the workdir**.
-FAIL names the measured mismatch, divergent task IDs, missing files or invalid line numbers; a
-zero-row task board is always a FAIL. The final verdict is `RESULT: OK` (exit 0) or
-`RESULT: DRIFT` with a failure count (exit 1).
+PASS means both board files are readable, byte-identical to the published ref and parse cleanly
+(events included), the task census agrees, and the HEAD measured in `--repo` is an ancestor of
+that ref. FAIL names the measured mismatch, divergent task IDs, missing files, invalid line
+numbers or parse errors; a zero-row task board is always a FAIL. The final verdict is
+`RESULT: OK` (exit 0) or `RESULT: DRIFT` with a failure count (exit 1); a usage mistake exits 2.
 
-The two legs read Git from two different flags, and naming one does not satisfy the other:
+Both Git legs measure the repository named by `--repo <path>`, which defaults to the workdir
+(CF-326 moved the ancestry probe onto the same flag as the published bytes):
 
-- the **published bytes** come from `--repo <path>` — `git -C <repo> show <ref>:<file>`
-  (`scripts/board_drift.py:98,111`); `--repo` defaults to the workdir;
-- the **HEAD/ancestry leg** is measured in `--workdir` — `git rev-parse HEAD`,
-  `git rev-parse --verify <ref>^{commit}` and `git merge-base --is-ancestor HEAD <ref>` all run
-  with `-C <workdir>` (`scripts/board_drift.py:167–172`).
+- the **published bytes** come from `git -C <repo> show <ref>:<file>`;
+- the **HEAD/ancestry leg** — `git rev-parse HEAD`, `git rev-parse --verify <ref>^{commit}` and
+  `git merge-base --is-ancestor HEAD <ref>` — also runs with `-C <repo>`.
 
-So a workdir that carries no ref named `<ref>` prints `FAIL HEAD ancestry — git rev-parse
---verify origin/main^{commit}: exit 128` and `RESULT: DRIFT (1 failed)` even when `--repo` names
-a repository that has the ref; the identical run with `--no-head` prints `RESULT: OK`. Measured
-on 2026-11-04 against a workdir fixture holding byte-identical 126-row board files with no
-`origin/main` ref (CF-129; transcript `docs/audits/code-factory-docs-2026-11-04-CF-129.md`).
-Pass `--no-head` when the ref lives only in `--repo`. `--published-dir <dir>` reads fixture files
-instead of Git and implies `--no-head`.
+Before CF-326 the ancestry leg was pinned to the workdir, so a workdir carrying no ref named
+`<ref>` failed `HEAD ancestry` even when `--repo` held the ref (measured 2026-11-04, CF-129;
+transcript `docs/audits/code-factory-docs-2026-11-04-CF-129.md`); that split is superseded by
+the paragraph above. Since CF-326 the tool also parses both board files instead of only hashing
+them: a corrupt record on either side is a FAIL naming the parse error (identical corruption on
+both sides cannot pass), a task row whose id is missing or unparseable is counted as divergent
+with its line and reason named, and a zero-row board gets exactly one `board rows` verdict.
+`--published-dir <dir>` reads fixture files instead of Git and implies `--no-head`. Usage
+mistakes — an unknown flag, a missing argument, or a `--workdir`, `--repo` or `--published-dir`
+path that is not a readable directory — print usage and exit 2; drift exits 1 and a clean board
+exits 0.
 
 Observed on 2026-11-03 before the workdir repair: the registered code-factory workdir
 (`~/proj-wt-code-factory-bankai-20261030`) carried 61 tasks rows / 66 events rows against
