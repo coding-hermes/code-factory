@@ -72,7 +72,7 @@ Accordingly, **do not use `scripts/node-create.sh` to create a production node u
 
 ## 3. Harness, gateway, and authentication
 
-### Hermes (only adapter with a measured install ladder)
+### Hermes (one of the adapters with a measured install ladder)
 
 `specs/HARNESS.md` records a test-node measurement: Hermes Agent 0.19.0 installed in about 32 seconds, 248 MB venv; a gateway on the configured port answered `/api/status` with 200 over tailnet, and exposed 133 JSON-RPC methods. That historical measurement does not prove this node is working now. Use the exact adapter check/apply from inside the node:
 
@@ -104,7 +104,7 @@ After apply, check again and require `/api/status -> 200`. The current implement
 | `scripts/project-node.sh:176` | `tool:$t`: missing optional jq/rg/node | No; node checks and manifest creation can pass if required layers pass. Repository-specific prerequisites remain operator gates. |
 | `scripts/harness/install-opencode.sh:22` | `user_space_binary`: binary not under HOME | No for `--check`; `--apply` separately refuses at lines 31–34. |
 | `scripts/harness/install-opencode.sh:28` | `non_interactive`: run/exec/serve mode not confirmed | No for `--check`; `--apply` separately refuses at lines 31–34. |
-| `scripts/harness/install-claude-code.sh:30` | `auth`: no credential surface | No for `--check`; `--apply` separately refuses at lines 33–39. This is harness inference/login auth, not gateway auth. |
+| `scripts/harness/install-claude-code.sh:382` | `auth`: `ANTHROPIC_API_KEY` is exported into the ambient environment | `--check` refuses the ambient key as `FAIL contract:ambient` (`:195`) and prints this `auth` WARN; a missing credential is instead a `..` note at `:401`, and `--turn` prints `SKIP` and exits 3 (`:538`). `--apply` installs the pin (`:458–512`); it does not refuse for a missing credential. This is harness inference/login auth, not gateway auth. |
 | `scripts/verify-node.sh:183` | `node_ip`: node reports only a loopback address | Yes for certification: the row is a transport warning and the run becomes `VERIFY: UNVERIFIED`, exit 3. |
 | `scripts/verify-node.sh:184` | `transport`: node-address loopback is not a control-host route | Yes for certification: paired with the `node_ip` warning, it contributes to the same unverified outcome. |
 | `scripts/verify-node.sh:231–232` | `gateway_reachable`: declared transport answered `000`, with the node's internal status either 200 or unavailable | Yes for certification: `unverified()` records `gateway_reachable`, so the terminal result is `VERIFY: UNVERIFIED`, exit 3. |
@@ -121,7 +121,7 @@ Do not equate these advisory checks with production readiness. In particular, ad
 
 ### Other adapters
 
-`install-opencode.sh` and `install-claude-code.sh` expose real checks but explicitly mark their install ladders unverified; their `--apply` paths refuse. `specs/HARNESS.md` identifies Codex, aider, goose, and pi-agent as not measured, and no corresponding installer is tracked for those names. Do not use them for production work or imply support. A passing adapter `--check` alone does not override an unmeasured/refused `--apply`.
+`install-opencode.sh` exposes a real check and refuses `--apply` until its ladder is measured; `install-claude-code.sh` has a measured ladder whose `--apply` installs `@anthropic-ai/claude-code@2.1.318` under `$HOME/.local/harness/npm` after registry provenance checks, then reads the version back (`scripts/harness/install-claude-code.sh:458–512`, readback `:497–503`). A missing credential is a `--check` note (`:401`) and a `--turn` SKIP with exit 3 (`:538`), not an install refusal. `specs/HARNESS.md` records the measured state of Hermes, Codex, Claude Code and dsh; adapters still unmeasured refuse `--apply` by name. A passing adapter `--check` alone does not override an unmeasured/refused `--apply`.
 
 ## 4. Repo and workspace
 
@@ -236,7 +236,7 @@ Teardown as a whole is **BLOCKED / NOT YET**. One step of it is a tracked comman
 | `scripts/verify-node.sh --agent ID --server NAME --port 10800 [--transport T [--transport-address HOST:PORT]] [--artifact PATH] [--strict-freshness] [--strict-seed]` | Eight checks: (1) agent alive and exec-able; (2) gateway reachable from the control host over a named transport; (3) gateway auth gate closed to unauthenticated requests; (4) optional artifact hash equality on both sides; (5) checkout matches `origin/main`; (6) seed files match the digests named by the seed record; (7) manifest-recorded harness matches the harness on the node; (8) chat gateway config parsing, zero token-shaped bytes in the node home, and `token_env` resolution (absent platforms or an unrecognizable probe are noted; unresolved references warn) — a seed record that declares no files is a `FAIL seed_drift` (`N seeded files present and matching` passes only for `N > 0`, CF-379); the gateway probe runs on the control host over a **named** transport (`node-address` default · `published-port` · `tunnel`; `bunker-exec` is a counted FAIL), and an unavailable transport is a named `VERIFY: UNVERIFIED` row, never a bare `000` (CF-224); the server comes from `--server NAME` or the fallback `BUNKER_SERVER` after argument parsing, and either is sufficient | Does not verify crier, scheduler, inference, or task completion. Does not prove the declared port or tunnel is the node's gateway rather than another listener. |
 | `scripts/harness/install-hermes.sh --check\|--apply` | Hermes adapter check/install/start | Must configure basic auth and inference key out of band; current check may fail if gateway is not already running. |
 | `scripts/harness/install-opencode.sh --check\|--apply` | OpenCode adapter check/refusal | `--apply` refuses until ladder is measured. |
-| `scripts/harness/install-claude-code.sh --check\|--apply` | Claude Code prerequisite check/refusal | `--apply` refuses until ladder is measured. |
+| `scripts/harness/install-claude-code.sh --check\|--apply` | Claude Code pinned install/check | `--apply` installs `@anthropic-ai/claude-code@2.1.318` and reads the version back (`:458–512`, `:497–503`); a missing credential leaves `--check` with a note and `--turn` at `SKIP` exit 3 (`:401`, `:538`). |
 | `scripts/load_lane_config.py [--db PATH] [--check|--dry-run|--apply]` | Report the six locally named scheduler lane prompt/namespace/admission updates; read-only by default, `--apply` writes, and `--dry-run` always stays read-only | Environment-specific control-host scheduler DB/repo paths; default report opens the DB read-only; NOT portable node setup. |
 | `scripts/add_family_lanes.py` | Add eight locally named family scheduler lanes through local API/DB | Reads scheduler process token and mutates local API/DB; NOT a public provisioning command. Review before execution. |
 | `scripts/clone_lane.py`, `scripts/configure_family.py` | Present in source inventory | Purpose/operational contract not verified in this runbook; do not infer CLI. |
