@@ -40,9 +40,11 @@
   2. The in-repo operator documentation had described the pre-CF-214 crier verdicts
      [docs/OPERATIONS.md:48]. The shipped code now treats the host inbox route as the explicit
      acceptance probe: an unsigned 200 yields `CRIER: CONNECTED`, while the optional node-side
-     signed probe is reported separately as `PASS  signed_read` [scripts/bunker-crier-connect.sh:46-71]
-     [scripts/bunker-crier-connect.sh:51-57]. An inbox 401 is a `FAIL` row naming the refused
-     authentication or agent signature.
+     signed probe is reported separately as `PASS  signed_read` [scripts/bunker-crier-connect.sh:76-120]
+     [scripts/bunker-crier-connect.sh:96-108]. An inbox 401 is a `FAIL` row naming the refused
+     authentication or agent signature — unless the node's signed read was accepted in the same
+     run, when the row is a `WARN` naming the code and the verdict is `CRIER: UNVERIFIED`, exit 3
+     (CF-560; the row text still names 401/403/404/000 distinctly).
   3. The health row labels *every* non-200 "(bus not answering)"
      [scripts/bunker-crier-connect.sh:43], so a bus that answers `404` on `/health` is described as
      unreachable. Measured by pointing the stub's `/health` at 404 (§8 probe A2), the row reads
@@ -166,12 +168,17 @@ Historical format examples (not re-run for this revision; values are source-deri
 - `  PASS  identity — node points at http://127.0.0.1:18767 as a1` — evidentiary
   [scripts/bunker-crier-connect.sh:84].
 - `CRIER: CONNECTED — a1 at http://127.0.0.1:18767 (inbox route returned 200)` — evidentiary for
-  the host route; it does not certify the node key [scripts/bunker-crier-connect.sh:103-105].
-- `CRIER: UNVERIFIED — a1 at http://127.0.0.1:18767: signed read succeeded but the required inbox route was not 200` — evidentiary for the signed-only case [scripts/bunker-crier-connect.sh:105-109]. REACHABILITY (2026-12-02, CF-560): this arm and the unsigned variant below are currently DEAD CODE — CF-214's enforce-inbox path increments `FAILED` on every non-200 inbox, so `:74` returns NOT CONNECTED before either UNVERIFIED arm can run; judge run 551a55c8 measured 401/403 → `CRIER: NOT CONNECTED (1)` and no fixture reaching exit 3. CF-560 tracks restoring or removing the arms.
-- `CRIER: UNVERIFIED — a1 at http://127.0.0.1:18767: the bus answered an UNSIGNED read, so this node's key and` — evidentiary, followed by the two indented remedy lines
-  `        bearer were not exercised. Install ~/.node/agent.key and ~/.node/auth/crier.token`
-  and `        and stage the bus worker, then re-run --check.` (Same CF-560 reachability caveat: currently unreachable.)
-  [scripts/bunker-crier-connect.sh:110-114].
+  the host route; it does not certify the node key [scripts/bunker-crier-connect.sh:162-165].
+- `CRIER: UNVERIFIED — a1 at http://127.0.0.1:18767: signed read succeeded but the required inbox route was not 200` — evidentiary for the signed-only case [scripts/bunker-crier-connect.sh:172-181]. REACHABILITY (2026-12-02, CF-560): REACHABLE as of CF-560 — the inbox row's severity is now decided only after the signed read is measured [scripts/bunker-crier-connect.sh:114-120], so a signed read ACCEPTED beside a refused UNSIGNED host probe is a `WARN` naming the code (a hardened bus checks the signer before it looks the agent up, so the unsigned probe answers 401 while the node demonstrably reads its inbox) and the run exits 3 here, followed by two remedy lines that name the unsigned-probe refusal. Measured by the selftest CF-560 arm (fixture curl + fixture bunker: 401 + `PASS  signed_read` → this exact line, exit 3; the pre-fix script from `da309d1f` still reproduces `CRIER: NOT CONNECTED (1)` exit 1 — the dead-code behavior judge run 551a55c8 measured when it filed the arm).
+- `CRIER: UNVERIFIED — a1 at http://127.0.0.1:18767: the bus answered an UNSIGNED read, so this node's key and` (followed by the two indented remedy lines
+  `        bearer were not exercised. Install ~/.node/agent.key and ~/.node/auth/crier.token` and
+  `        and stage the bus worker, then re-run --check.`) — REMOVED in CF-560: the arm sat behind
+  the FAILED gate it could never satisfy, and its message described no reachable state (an unsigned
+  read that was answered has the route at 200, which the unmeasured-identity verdict above already
+  owns). The unsigned-read-with-remedies behavior ships as the unmeasured-identity verdict
+  [scripts/bunker-crier-connect.sh:166-171], remedy lines at [scripts/bunker-crier-connect.sh:59-60],
+  measured by the same selftest arm with no `bunker` client on `PATH`. The verdict block now ends in
+  a fail-closed guard, not a verdict arm [scripts/bunker-crier-connect.sh:183-190].
 - `CRIER: NOT CONNECTED (1)` / `CRIER: NOT CONNECTED (2)` — evidentiary; the number is `$FAILED`
   [scripts/bunker-crier-connect.sh:63] [scripts/bunker-crier-connect.sh:95].
 
@@ -219,7 +226,7 @@ continues on a weaker path, **open** = the run lets a weaker fact stand.
 | Bus does not answer `/health` | `  FAIL  bus_health — … -> 000 (bus not answering)` then `CRIER: NOT CONNECTED (1)`, exit 1 — **fail closed** [scripts/bunker-crier-connect.sh:39-44] [scripts/bunker-crier-connect.sh:98-102] | an inbox `401` is a distinct authentication or agent-signature refusal [scripts/bunker-crier-connect.sh:51-57] | start the bus or fix `--url`; the health row names the URL [scripts/bunker-crier-connect.sh:40-43] |
 | Bus answers non-200 on `/health` for a reason other than reachability | Same row, with the returned code printed but the parenthetical still saying "bus not answering" — **degraded diagnosis, fail closed verdict** [scripts/bunker-crier-connect.sh:39-44] | only the returned code distinguishes a 404 from a dead host | read the returned code and fix the health route |
 | Unsigned read answers 200 (bus without auth) | `  PASS  inbox — … -> 200`, then `CRIER: CONNECTED … (inbox route returned 200)` and exit 0 — **host-route evidence only; no signed-read claim** [scripts/bunker-crier-connect.sh:46-58] [scripts/bunker-crier-connect.sh:101-105] | a node-side signed probe, when measured, is a separate `PASS  signed_read` row [scripts/bunker-crier-connect.sh:60-72] | install `agent.key` + `auth/crier.token` and stage the worker if node-side proof is required |
-| Unsigned read answers 401 | `  FAIL  inbox — … -> 401 (authentication or agent signature refused)` then `CRIER: NOT CONNECTED`, exit 1 — **fail closed** [scripts/bunker-crier-connect.sh:51-57] [scripts/bunker-crier-connect.sh:101-102] | 403 is owner/guard refusal; 404 is an unregistered agent; 000 is no answer | inspect the bus authentication and agent-signature configuration |
+| Unsigned read answers 401 | `  FAIL  inbox — … -> 401 (authentication or agent signature refused)` then `CRIER: NOT CONNECTED`, exit 1 — **fail closed** [scripts/bunker-crier-connect.sh:119-120] [scripts/bunker-crier-connect.sh:122-126] | 403 is owner/guard refusal; 404 is an unregistered agent; 000 is no answer; since CF-560 the same answer beside an accepted `PASS  signed_read` is a `WARN` row and the verdict is `CRIER: UNVERIFIED`, exit 3 [scripts/bunker-crier-connect.sh:114-120] | inspect the bus authentication and agent-signature configuration; with a signed acceptance the route is proven for the node and only the unsigned host probe was refused |
 | 403 | `  FAIL  inbox — … -> 403 (owner mismatch or guard refused)` → `NOT CONNECTED (1)`, exit 1 — **fail closed** [scripts/bunker-crier-connect.sh:71] | 404 means the id is not on the bus at all [scripts/bunker-crier-connect.sh:72]; 403 means it exists and the signature names someone else [scripts/node-bus-worker.py:558] | the key on the node does not belong to `--agent`; re-stage with the right key |
 | 404 | `  FAIL  inbox — … -> 404 (agent is genuinely not registered on the bus)` → `NOT CONNECTED (1)` — **fail closed** [scripts/bunker-crier-connect.sh:72] | 403 is an ownership mismatch, not an absent id [scripts/node-bus-worker.py:558-559] | register the agent on the bus, then `--apply` |
 | Node lacks `agent.key`, `auth/crier.token` or `node-bus-worker.py` | No `signed_read` row: the node-side conditional produces no output, `via_node` is empty, and the run proceeds to the host inbox verdict — **degraded evidence** [scripts/bunker-crier-connect.sh:60-72] | the host route can still print `CONNECTED` on 200, but the provisioner must say the signed read was not measured [scripts/bunker-provision.sh:280-289] | install the key/token/worker if node-side proof is required; otherwise treat the host-route result as unsigned |

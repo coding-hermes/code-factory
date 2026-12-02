@@ -443,6 +443,10 @@ CFPROBE
         else
           warn "crier" "host inbox route answered 200, unsigned; signed read was not measured (node-side probe skipped)"
         fi ;;
+      *"CRIER: UNVERIFIED"*)
+        # CF-560: an UNVERIFIED connect run carries WARN rows and no FAIL row, so the generic
+        # arm below would quote an empty string as a FAIL. Quote the WARN the run measured.
+        warn "crier" "bunker-crier-connect.sh UNVERIFIED: $(printf '%s' "$crier_out" | grep -E '^  WARN  ' | head -1 | sed 's/^ *//')" ;;
       *)
         bad "crier" "$(printf '%s' "$crier_out" | grep -E 'FAIL ' | head -1 | sed 's/^ *//')" ;;
     esac

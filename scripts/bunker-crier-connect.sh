@@ -12,7 +12,10 @@
 #
 # --apply writes $HOME/.node/crier.json inside the agent (names only, mode 600) and then
 # PROBES the inbox route. It reports CONNECTED only when the route answers 200 for that
-# agent id; any other answer is a FAIL naming the code (403 GUARD_BLOCKED, 404, 000).
+# agent id. Any other answer names the code (403 GUARD_BLOCKED, 404, 000): as a FAIL row
+# and NOT CONNECTED — unless the node's own signed read of this bus was ACCEPTED, in which
+# case the row is a WARN (the node demonstrably reads its inbox; only the unsigned host
+# probe was refused) and the verdict is UNVERIFIED, exit 3 (CF-560).
 #
 # Idempotent: rewrites the identity file only when a value differs, and never restarts
 # anything on the node.
@@ -46,11 +49,12 @@ probe() {  # probe -> prints the http code for this agent's inbox
   printf '%s' "${code:-000}"
 }
 
-# The remedy block every UNVERIFIED verdict ends with: the two things the operator installs ON THE
-# NODE. One definition, so the unmeasured-identity verdict and the unsigned-read verdict cannot drift
-# apart, and so the CF-300 HOME fallback is used in exactly one place. The trailing note is printed
-# only when HOME was absent, and only after both lines, so the sentence the caller started is never
-# split by a row.
+# The remedy block the UNVERIFIED verdict ends with: the two things the operator installs ON THE
+# NODE. One definition, so every verdict that uses it renders the same remedy, and so the CF-300
+# HOME fallback is used in exactly one place. (CF-560 removed the unsigned-read verdict; the
+# install remedy now serves the unmeasured-identity verdict alone.) The trailing note is printed
+# only when HOME was absent, and only after both lines, so the sentence the caller started is
+# never split by a row.
 remedies() {
   say "        bearer were not exercised. Install $REMEDY_HOME/.node/agent.key and $REMEDY_HOME/.node/auth/crier.token"
   say "        and stage the bus worker, then re-run --check."
@@ -71,21 +75,27 @@ say "crier-connect --check — agent=$AGENT url=$URL"
   esac
 
   # The acceptance contract names the exact inbox route. Measure it on every run and require
-  # HTTP 200 before a connected verdict; 401/403/404/000 are distinct failures, not warnings.
-  local code via_node=""
+  # HTTP 200 before a connected verdict; 401/403/404/000 are distinct codes, never one blob.
+  # The row is EMITTED below, after the signed read is known (CF-560): a hardened bus checks
+  # the signer before it looks the agent up, so this UNSIGNED host probe can only ever answer
+  # 401 there — when the node's own signed read was accepted, the refusal is a measured
+  # absence (the acceptance 200 was not observed unsigned), not a dead connection, and a FAIL
+  # row here would print `PASS  signed_read` beside `CRIER: NOT CONNECTED` while burying both
+  # UNVERIFIED verdicts forever (judge run 551a55c8, CF-264).
+  local code via_node="" inbox_detail=""
   INBOX_200=0
   code=$(probe)
   case "$code" in
-    200) ok "inbox" "$URL/agents/$AGENT/inbox -> 200"; INBOX_200=1 ;;
-    401) bad "inbox" "$URL/agents/$AGENT/inbox -> 401 (authentication or agent signature refused)" ;;
-    403) bad "inbox" "$URL/agents/$AGENT/inbox -> 403 (owner mismatch or guard refused)" ;;
-    404) bad "inbox" "$URL/agents/$AGENT/inbox -> 404 (agent is genuinely not registered on the bus)" ;;
-    000) bad "inbox" "$URL/agents/$AGENT/inbox -> 000 (no answer: refused, unresolvable or timed out — the URL or the route to it, not the agent)" ;;
-    *)   bad "inbox" "$URL/agents/$AGENT/inbox -> $code" ;;
+    200) : ;;
+    401) inbox_detail="401 (authentication or agent signature refused)" ;;
+    403) inbox_detail="403 (owner mismatch or guard refused)" ;;
+    404) inbox_detail="404 (agent is genuinely not registered on the bus)" ;;
+    000) inbox_detail="000 (no answer: refused, unresolvable or timed out — the URL or the route to it, not the agent)" ;;
+    *)   inbox_detail="$code" ;;
   esac
 
   # When the node-side worker is staged, also require its signed read. The host route remains the
-  # explicit acceptance probe above; the signed read proves the node's credentials were exercised.
+  # explicit acceptance probe; the signed read proves the node's credentials were exercised.
   if [ -x "$(command -v bunker 2>/dev/null)" ] && [ -n "$SERVER" ]; then
     via_node=$(timeout 45 bunker exec --server "$SERVER" "$AGENT" -- bash -lc \
       'if [ -s "$HOME/.node/agent.key" ] && [ -s "$HOME/.node/auth/crier.token" ] && [ -f "$HOME/node-bus-worker.py" ]; then CRIER_URL='"$URL"' python3 "$HOME/node-bus-worker.py" --check 2>&1 | grep -E "PASS  inbox|FAIL  inbox" | head -1; fi' 2>/dev/null || true)
@@ -96,6 +106,18 @@ say "crier-connect --check — agent=$AGENT url=$URL"
         ok "signed_read" "node-side signed inbox read accepted: $via_node"; SIGNED_READ=1 ;;
       *)               bad "signed_read" "the node's own signed probe failed: $via_node" ;;
     esac
+  fi
+
+  # The inbox row, with its severity decided by the signed read measured above. Without a
+  # signed acceptance every non-200 stays a FAIL row naming the code and the run is NOT
+  # CONNECTED; with one, the same answer is a WARN and the run reaches the UNVERIFIED verdict
+  # below (CF-560). CONNECTED still requires this route to answer 200 (CF-214).
+  if [ -z "$inbox_detail" ]; then
+    ok "inbox" "$URL/agents/$AGENT/inbox -> 200"; INBOX_200=1
+  elif [ "${SIGNED_READ:-0}" -eq 1 ]; then
+    warn "inbox" "$URL/agents/$AGENT/inbox -> $inbox_detail; the node's signed read was accepted, so the unsigned host probe is the only refusal measured"
+  else
+    bad "inbox" "$URL/agents/$AGENT/inbox -> $inbox_detail"
   fi
 
   if [ "${FAILED:-0}" -gt 0 ]; then
@@ -148,14 +170,24 @@ say "crier-connect --check — agent=$AGENT url=$URL"
     return 3
   fi
   if [ "${SIGNED_READ:-0}" -eq 1 ]; then
-    # A signed worker response is useful diagnostic evidence, but without the exact host route
-    # returning 200 the provisioning contract is not satisfied.
+    # The node's key was exercised and accepted against this bus, but the exact host route the
+    # contract requires never answered 200: the connection is real and the acceptance 200 is
+    # unconfirmed, so the honest verdict is UNVERIFIED — not CONNECTED, and not NOT CONNECTED,
+    # which would be a false claim beside the `PASS  signed_read` row above. Reachable since
+    # CF-560; judge run 551a55c8 (CF-264) measured it dead before.
     say "CRIER: UNVERIFIED — $AGENT at $URL: signed read succeeded but the required inbox route was not 200"
+    say "        the node's key and bearer were accepted, so installing them again cannot help; either the"
+    say "        bus refuses unsigned host probes by design or the route is misconfigured for this host."
     return 3
   fi
-  say "CRIER: UNVERIFIED — $AGENT at $URL: the bus answered an UNSIGNED read, so this node's key and"
-  remedies
-  return 3
+  # Unreachable by construction once the arms above are passed: INBOX_200=0 with FAILED=0 only
+  # happens through the signed acceptance above (CF-560). Kept fail-closed so check() can never
+  # fall off its end answering 0 like a green run. The old unsigned-read UNVERIFIED arm that
+  # lived here was removed in the same commit: with INBOX_200=0 it could never fire, and its
+  # "answered an UNSIGNED read" message described the state the unmeasured-identity verdict
+  # above already owns.
+  say "CRIER: NOT CONNECTED (route unconfirmed with no measured cause)"
+  return 1
 }
 
 stage() {

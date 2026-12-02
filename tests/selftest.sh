@@ -3969,6 +3969,7 @@ cf214_run() {  # cf214_run <provisioner args...>; CF214_EXTRA_PATH prefixes the 
   env -i PATH="${CF214_EXTRA_PATH:-}$cf214/cbin:$cf214/bin:/usr/bin:/bin" HOME="$cf214/fakeroot" TMPDIR="$cf214/fakeroot/tmp" \
     BUNKER_FAKE_LOG="$cf214/argv.log" BUNKER_FAKE_HOME="$cf214/fakeroot" \
     BUNKER_FAKE_FAIL="${BUNKER_FAKE_FAIL:-}" BUNKER_FAKE_CRIER_SIGNED="${BUNKER_FAKE_CRIER_SIGNED:-0}" \
+    FIXTURE_CODE="${CF214_FIXTURE_CODE:-}" \
     HERE="${CF214_SCRIPT_ROOT:-$HERE/scripts}" \
     /bin/bash "$cf214_provisioner" "$@"
 }
@@ -4177,6 +4178,84 @@ if [ "$cf214_provisioner_row" = yes ]; then
   say "  PASS  CF-214: provisioner crier row distinguishes unsigned 200 from signed_read and the old PASS inbox certification reds"
 else
   say "  FAIL  CF-214: provisioner crier evidence row — $cf214_provisioner_row"
+  selftest_fail
+fi
+# CF-560: the UNVERIFIED exit-3 verdicts of bunker-crier-connect.sh were dead code — every
+# non-200 inbox incremented FAILED, so the FAILED gate returned NOT CONNECTED before either
+# arm could run (judge run 551a55c8, CF-264). The fix makes the signed-read arm reachable by
+# deciding the inbox row's severity only after the signed read is measured: a signed read
+# ACCEPTED beside a refused UNSIGNED host probe is a WARN (a hardened bus checks the signer
+# before it looks the agent up, so the unsigned probe answers 401 while the node demonstrably
+# reads its inbox), and the never-reachable unsigned-read arm is removed.
+say "  .. CF-560: crier-connect UNVERIFIED arms are reachable and the CF-214 FAIL gate survives"
+mkdir -p "$cf214/prefix-scripts"
+cf560_prefix=""
+if git -C "$HERE" show da309d1f:scripts/bunker-crier-connect.sh > "$cf214/prefix-scripts/bunker-crier-connect.sh" \
+   && git -C "$HERE" show da309d1f:scripts/lib.sh > "$cf214/prefix-scripts/lib.sh"; then
+  chmod +x "$cf214/prefix-scripts/bunker-crier-connect.sh"
+  cf560_prefix="$cf214/prefix-scripts/bunker-crier-connect.sh"
+fi
+cf560_run() {  # cf560_run <script> <inbox code> <signed 0|1> [nobunker]
+  local c5_path="$cf214/cbin:$cf214/bin:/usr/bin:/bin"
+  [ "${4:-}" != nobunker ] || c5_path="$cf214/cbin:/usr/bin:/bin"
+  env -i PATH="$c5_path" HOME="$cf214/fakeroot" FIXTURE_CODE="$2" \
+    BUNKER_FAKE_LOG="$cf214/argv.log" BUNKER_FAKE_HOME="$cf214/fakeroot" \
+    BUNKER_FAKE_CRIER_SIGNED="$3" \
+    /bin/bash "$1" --check --agent demo-node --server demo-server \
+    --url http://crier.invalid:8767 2>&1
+}
+cf560_state=unmeasured
+if [ -n "$cf560_prefix" ]; then
+  # RED control: the pre-fix script reproduces the measured CF-264 behavior — PASS signed_read
+  # beside FAIL inbox, NOT CONNECTED, exit 1.
+  cf560_red=$(cf560_run "$cf560_prefix" 401 1); cf560_red_rc=$?
+  if printf '%s\n' "$cf560_red" | grep -Fq '  FAIL  inbox — http://crier.invalid:8767/agents/demo-node/inbox -> 401 (authentication or agent signature refused)' \
+     && printf '%s\n' "$cf560_red" | grep -Fq '  PASS  signed_read — node-side signed inbox read accepted' \
+     && printf '%s\n' "$cf560_red" | grep -Fq 'CRIER: NOT CONNECTED (1)' \
+     && [ "$cf560_red_rc" -eq 1 ]; then
+    cf560_state=red-ok
+  else
+    cf560_state="no:red-control(exit=$cf560_red_rc)"
+  fi
+else
+  cf560_state="no:prefix-source(git show da309d1f:scripts/bunker-crier-connect.sh)"
+fi
+cf560_green=$(cf560_run "$HERE/scripts/bunker-crier-connect.sh" 401 1); cf560_green_rc=$?
+if printf '%s\n' "$cf560_green" | grep -Fq '  WARN  inbox — http://crier.invalid:8767/agents/demo-node/inbox -> 401' \
+   && printf '%s\n' "$cf560_green" | grep -Fq '  PASS  signed_read — node-side signed inbox read accepted' \
+   && printf '%s\n' "$cf560_green" | grep -Fq 'CRIER: UNVERIFIED — demo-node at http://crier.invalid:8767: signed read succeeded but the required inbox route was not 200' \
+   && [ "$cf560_green_rc" -eq 3 ]; then
+  :
+else
+  cf560_state="no:signed-arm-unverified(exit=$cf560_green_rc)"
+fi
+cf560_unsigned=$(cf560_run "$HERE/scripts/bunker-crier-connect.sh" 200 0 nobunker); cf560_unsigned_rc=$?
+if printf '%s\n' "$cf560_unsigned" | grep -Fq 'CRIER: UNVERIFIED — demo-node at http://crier.invalid:8767: the inbox route returned 200, but this host could not read' \
+   && printf '%s\n' "$cf560_unsigned" | grep -Fq '        bearer were not exercised. Install ' \
+   && [ "$cf560_unsigned_rc" -eq 3 ]; then
+  :
+else
+  cf560_state="no:unsigned-read-unverified(exit=$cf560_unsigned_rc)"
+fi
+cf560_gate=$(cf560_run "$HERE/scripts/bunker-crier-connect.sh" 401 0); cf560_gate_rc=$?
+if printf '%s\n' "$cf560_gate" | grep -Fq '  FAIL  inbox — http://crier.invalid:8767/agents/demo-node/inbox -> 401 (authentication or agent signature refused)' \
+   && printf '%s\n' "$cf560_gate" | grep -Fq 'CRIER: NOT CONNECTED (1)' \
+   && [ "$cf560_gate_rc" -eq 1 ]; then
+  :
+else
+  cf560_state="no:cf214-gate(exit=$cf560_gate_rc)"
+fi
+BUNKER_FAKE_CRIER_SIGNED=1
+CF214_FIXTURE_CODE=401
+cf560_prov=$(cf214_run --check --project demo --agent demo-node --server demo-server \
+  --crier-url http://crier.invalid:8767 2>&1)
+unset BUNKER_FAKE_CRIER_SIGNED CF214_FIXTURE_CODE
+printf '%s\n' "$cf560_prov" | grep -Fq 'WARN  crier — bunker-crier-connect.sh UNVERIFIED: WARN  inbox — http://crier.invalid:8767/agents/demo-node/inbox -> 401' \
+  || cf560_state="no:provisioner-unverified-row"
+if [ "$cf560_state" = red-ok ]; then
+  say "  PASS  CF-560: signed-read-accepted + route-not-200 reaches 'CRIER: UNVERIFIED — … signed read succeeded but the required inbox route was not 200' (exit 3), the unsigned-read case fires UNVERIFIED with remedies, the provisioner quotes the WARN row, the CF-214 FAIL gate survives, and the pre-fix da309d1f script still reproduces 'CRIER: NOT CONNECTED (1)' exit 1 (red control)"
+else
+  say "  FAIL  CF-560: crier-connect UNVERIFIED reachability — $cf560_state"
   selftest_fail
 fi
 # (g) the skill ships with the scripts it documents. A skill that names a script nobody ships — or a

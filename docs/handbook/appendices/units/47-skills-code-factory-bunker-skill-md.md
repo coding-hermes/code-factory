@@ -46,10 +46,13 @@ and the connect ladder vocabulary already carry.
 
 - Nothing directly — the skill is prose. The lines an operator following it sees are the
   scripts': `CONNECTED` only on a route 200 (`skills/code-factory-bunker/SKILL.md:24-25`),
-  `UNVERIFIED` (exit 3) on an unsigned answer — designed behavior, currently DEAD CODE
-  pending CF-560 (every non-200 inbox increments `FAILED` and returns NOT CONNECTED first;
-  judge run 551a55c8 measured it) — and the provisioner's refusal naming the
-  exact agent and server on a `--destroy` without `--yes` (`:26-28`).
+  `UNVERIFIED` (exit 3) — shipped and reachable since CF-560: it fires when the node's signed
+  read was accepted but the required route did not answer 200 (the inbox row is then a `WARN`
+  naming the code, with remedies below the verdict), and when the route answered 200 but the
+  node's identity could not be read (install remedies follow). Judge run 551a55c8 had measured
+  the signed-read arm dead code; CF-560 made it reachable and removed the never-reachable
+  unsigned-answer variant — and the provisioner's refusal naming the exact agent and server on
+  a `--destroy` without `--yes` (`:26-28`).
 
 ## 6. Failure modes
 
