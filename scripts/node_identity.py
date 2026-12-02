@@ -48,6 +48,12 @@ def set_path(doc: dict, dotted: str, value: str) -> bool:
 
 
 def main(argv: list) -> int:
+    # CF-293: the rows below use an em dash. Under a non-UTF-8 locale (LC_ALL=C with
+    # UTF-8 mode disabled) stdout is ASCII, so a merge can land and then the PASS row
+    # raises UnicodeEncodeError after os.replace — a false refusal over a completed write.
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
     if len(argv) < 2:
         print(
             "usage: node_identity.py <path> key=value [key=value ...]", file=sys.stderr
@@ -63,7 +69,7 @@ def main(argv: list) -> int:
     doc = {}
     if os.path.exists(path):
         try:
-            with open(path) as fh:
+            with open(path, encoding="utf-8") as fh:
                 doc = json.load(fh)
             if not isinstance(doc, dict):
                 raise ValueError("top level is not an object")
@@ -88,7 +94,7 @@ def main(argv: list) -> int:
     os.makedirs(directory, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=directory)
     try:
-        with os.fdopen(fd, "w") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, indent=1, sort_keys=True)
             fh.write("\n")
         os.chmod(tmp, 0o600)
