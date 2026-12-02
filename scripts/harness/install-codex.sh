@@ -286,8 +286,35 @@ validate_vars() {
   note "contract:CF_MAX_TURNS = ${VAR[CF_MAX_TURNS]:-40}   CF_TIMEOUT_S = ${TIMEOUT_S:-300}"
 }
 
-inside_home() {  # inside_home <abs path>
-  case "$1" in "$HOME"/*) return 0 ;; *) return 1 ;; esac
+inside_home() {  # inside_home <abs path> — 0 only when the path RESOLVES strictly inside $HOME
+  # CF-279: this was a STRING-PREFIX test (`case "$1" in "$HOME"/*`), so the literal
+  # "$HOME/../escape" matched and passed although it resolves OUTSIDE $HOME, and a symlink under
+  # $HOME pointing outside passed the same way. A path is inside $HOME by its COMPONENTS, not by
+  # its spelling: the input is resolved first (realpath -m, which judges nonexistent paths too;
+  # when realpath itself fails the literal input is judged as-is, fail-closed) and compared
+  # against the equally resolved $HOME. Equal to $HOME, ".."/"." components in the tail, a
+  # sibling whose name merely extends $HOME's spelling ($HOMEX, $HOME-escape) and a symlink that
+  # resolves outside are all refused. On refusal the RESOLVED path is printed on stdout (one
+  # line) so the caller's refusal message names the path actually rejected.
+  local p r home inside
+  p="${1:-}"
+  home=$(realpath -m -- "${HOME:-}" 2>/dev/null) || home="${HOME:-}"
+  r=$(realpath -m -- "$p" 2>/dev/null) || r="$p"
+  inside=1
+  if [ -n "$p" ] && [ "$r" != "$home" ]; then
+    case "$r" in
+      "$home"/*)
+        case "${r#"$home"/}" in
+          ..|../*|*/..|*/../*) : ;;   # a ".." component in the tail: outside by component
+          .|./*|*/.|*/./*)     : ;;   # non-canonical tail (literal fallback): fail closed
+          *) inside=0 ;;
+        esac ;;
+      *) : ;;
+    esac
+  fi
+  if [ "$inside" = 0 ]; then return 0; fi
+  printf '%s\n' "$r"
+  return 1
 }
 
 # The turn cache root (CF-277), and the only tree a turn may create or remove under.
@@ -392,7 +419,7 @@ prune_turn_cache() {  # prune_turn_cache <cache root> [live turn home]
 }
 
 check_api_key_file() {
-  local path="${VAR[CF_API_KEY_FILE]:-}" mode key_lines _cf_key_probe
+  local path="${VAR[CF_API_KEY_FILE]:-}" mode key_lines _cf_key_probe _cf_resolved
   [ -n "$path" ] || return 0
   # A VALUE is refused before anything looks it up, and the value is never echoed (matrix §5,
   # AGENTS.md r8): a key-shaped string, or a bare opaque token with no path separator.
@@ -406,7 +433,9 @@ check_api_key_file() {
   [ -e "$path" ] || refuse "credential" "CF_API_KEY_FILE does not exist: $path"
   [ -f "$path" ] || refuse "credential" "CF_API_KEY_FILE is not a regular file: $path"
   [ -r "$path" ] || refuse "credential" "CF_API_KEY_FILE is not readable by this user: $path"
-  inside_home "$path" || refuse "credential" "CF_API_KEY_FILE must live inside \$HOME: $path"
+  # CF-279: inside_home prints the RESOLVED path on refusal, so the message names the path
+  # actually rejected, not just the spelling it was handed.
+  _cf_resolved=$(inside_home "$path") || refuse "credential" "CF_API_KEY_FILE must live inside \$HOME: $path (resolves to $_cf_resolved)"
   mode=$(stat -c '%a' "$path" 2>/dev/null || echo '')
   case "$mode" in
     600|400) : ;;
@@ -447,10 +476,12 @@ check_api_key_file() {
 }
 
 check_workdir() {
-  local dir="${VAR[CF_WORKDIR]:-}"
+  local dir="${VAR[CF_WORKDIR]:-}" resolved
   [ -n "$dir" ] || return 0
   [ -d "$dir" ] || refuse "workdir" "CF_WORKDIR does not exist as a directory: $dir"
-  inside_home "$dir" || refuse "workdir" "CF_WORKDIR must be inside \$HOME and must not be an ancestor of it: $dir"
+  # CF-279: inside_home prints the RESOLVED path on refusal, so the message names the path
+  # actually rejected, not just the spelling it was handed.
+  resolved=$(inside_home "$dir") || refuse "workdir" "CF_WORKDIR must be inside \$HOME and must not be an ancestor of it: $dir (resolves to $resolved)"
   # Measured: codex refuses "Not inside a trusted directory" without --skip-git-repo-check, and
   # crier's adapter does not pass that flag — the workdir is specified as a clone, so a clone is
   # what is required. A silent --skip-git-repo-check here would hide the adapter's real shape.

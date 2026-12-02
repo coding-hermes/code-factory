@@ -783,5 +783,118 @@ tb_auth=$(find "$TB_HOME" -name auth.json -print 2>/dev/null | wc -l)
 
 # ---------------------------------------------------------------------------------------------
 say ""
+say "F. CF-279 — inside_home resolves paths and compares by component, not by prefix"
+# ---------------------------------------------------------------------------------------------
+# ch:trace row=CF-279 spec=specs/HARNESS.md wave=none:serial-worker test=tests/harness/codex-install-test.sh::F-inside-home-component-containment doc=none:row-brief evidence=none:worker-test-output witness=none:worker-local verdict=none:foreman-runs-judge commit=none:worker-commit-created-at-exit memory=none:foreman-closeout
+# The old inside_home was a STRING-PREFIX test (`case "$1" in "$HOME"/*`): the literal
+# "$HOME/../escape" matched and was ACCEPTED although it resolves outside $HOME, and a symlink
+# under $HOME pointing outside passed the same way. A path is inside $HOME by its COMPONENTS,
+# not by its spelling. Every fixture here runs the real --check admission path against a fake
+# $HOME, and each refusal must name the RESOLVED path (the one actually rejected), not only the
+# spelling it was handed. F7 is the red control: the pre-fix revision ran the same fixtures and
+# got PAST containment, so F1/F4/F5 cannot be satisfied by just any refusal.
+ESC_HOME="$SB/home-escape"
+ESC_OUT="$SB/outside-escape"
+mkdir -p "$ESC_HOME/work" "$ESC_HOME/keys" "$SB/escape" "${ESC_HOME}X" "$ESC_HOME-escape" "$ESC_OUT/wd"
+git -C "$ESC_HOME/work" init -q >/dev/null 2>&1
+git -C "$ESC_HOME/work" -c user.email=cf279@local -c user.name=cf279 commit -q --allow-empty -m init >/dev/null 2>&1
+printf '%s\n' "$SYNTH_KEY" >"$ESC_HOME/keys/provider.key"; chmod 600 "$ESC_HOME/keys/provider.key"
+printf '%s\n' "$SYNTH_KEY" >"$ESC_OUT/key";               chmod 600 "$ESC_OUT/key"
+ln -s "$ESC_OUT/wd"  "$ESC_HOME/worklink"
+ln -s "$ESC_OUT/key" "$ESC_HOME/keys/outside.key"
+ESC_SET=(--model gpt-5.6-luna --provider openai-codex --namespace code-factory --run-id r-lane --lane cf-qa)
+
+# F1 — the literal "$HOME/../escape" is refused, and the refusal names the RESOLVED path.
+O="$SB/f1.out"
+rc=$(run_home "$ESC_HOME" "$O" "$INSTALLER" --check "${ESC_SET[@]}" --workdir "$ESC_HOME/../escape")
+expect_refused "F1 --check refuses CF_WORKDIR='\$HOME/../escape' (resolves outside \$HOME)" "$O" "$rc" "must be inside"
+grep -qF -- "resolves to $SB/escape" "$O" \
+  && ok "F1 the refusal names the resolved path it rejected ($SB/escape), not just the ../ spelling" \
+  || no "F1 the refusal does not name the resolved path ($SB/escape)"
+
+# F2 — "$HOME/.." itself resolves to $HOME's parent, and "$HOME" exactly is not INSIDE $HOME.
+for bad in "$ESC_HOME/.." "$ESC_HOME"; do
+  O="$SB/f2.out"
+  rc=$(run_home "$ESC_HOME" "$O" "$INSTALLER" --check "${ESC_SET[@]}" --workdir "$bad")
+  expect_refused "F2 --check refuses CF_WORKDIR='$bad' (equal to or above \$HOME)" "$O" "$rc" "must be inside"
+done
+
+# F3 — siblings that merely extend $HOME's spelling: "${ESC_HOME}X" and "$ESC_HOME-escape".
+# They resolve outside $HOME and are refused by component; the boundary is the slash, so a
+# prefix match can never adopt them.
+for sib in "${ESC_HOME}X" "$ESC_HOME-escape"; do
+  O="$SB/f3.out"
+  rc=$(run_home "$ESC_HOME" "$O" "$INSTALLER" --check "${ESC_SET[@]}" --workdir "$sib")
+  expect_refused "F3 --check refuses the sibling '$sib' (\$HOME + name suffix is not inside by component)" "$O" "$rc" "must be inside"
+done
+
+# F4 — a symlink INSIDE $HOME pointing OUTSIDE is refused for its TARGET, by name.
+O="$SB/f4.out"
+rc=$(run_home "$ESC_HOME" "$O" "$INSTALLER" --check "${ESC_SET[@]}" --workdir "$ESC_HOME/worklink")
+expect_refused "F4 --check refuses a symlinked workdir whose target is outside \$HOME" "$O" "$rc" "must be inside"
+grep -qF -- "resolves to $ESC_OUT/wd" "$O" \
+  && ok "F4 the refusal names the symlink's resolved target ($ESC_OUT/wd)" \
+  || no "F4 the refusal does not name the symlink's resolved target"
+
+# F5 — the same for the credential path: a key file inside $HOME that symlinks outside.
+O="$SB/f5.out"
+rc=$(run_home "$ESC_HOME" "$O" "$INSTALLER" --check "${ESC_SET[@]}" --workdir "$ESC_HOME/work" \
+      --api-key-file "$ESC_HOME/keys/outside.key")
+expect_refused "F5 --check refuses CF_API_KEY_FILE behind a symlink leaving \$HOME" "$O" "$rc" "must live inside"
+grep -qF -- "resolves to $ESC_OUT/key" "$O" \
+  && ok "F5 the credential refusal names the resolved target ($ESC_OUT/key)" \
+  || no "F5 the credential refusal does not name the resolved target"
+
+# F6 — the positive control: a real work tree and a real key file INSIDE $HOME still pass the
+# containment leg, so the component test did not become 'refuse everything'.
+O="$SB/f6.out"
+rc=$(run_home "$ESC_HOME" "$O" "$INSTALLER" --check "${ESC_SET[@]}" --workdir "$ESC_HOME/work" \
+      --api-key-file "$ESC_HOME/keys/provider.key")
+if [ "$rc" = "2" ] || grep -q 'must live inside' "$O" || grep -q 'must be inside' "$O"; then
+  no "F6 an inside-\$HOME workdir and key file must NOT be refused by the containment leg (rc=$rc)"; sed 's/^/        /' "$O" | head -6
+elif grep -q 'is a git work tree' "$O"; then
+  ok "F6 the containment leg still admits a git work tree and key file inside \$HOME (rc=$rc, verdict $(grep -m1 -E '^CODEX: ' "$O" || echo 'none printed'))"
+else
+  no "F6 the workdir leg never reached its own verdict row (rc=$rc)"; sed 's/^/        /' "$O" | head -6
+fi
+
+# F7 — the red control. The pre-fix revision held the string-prefix test: the SAME traversal and
+# symlink fixtures got PAST containment and were refused (or not) for some OTHER reason, so the
+# containment refusal never fired. Without this half, F1/F4/F5 would be satisfiable by any
+# refusal whatsoever — the falsifiability pattern of B8/E2/E2b applied to CF-279.
+ESC_PREFIX_REV="${CF279_PREFIX_REV:-63eef67e}"
+ESC_PREFIX="$SB/prefix-cf279"; mkdir -p "$ESC_PREFIX/scripts/harness"
+cp "$HERE_REPO/scripts/lib.sh" "$ESC_PREFIX/scripts/lib.sh"
+if git -C "$HERE_REPO" show "$ESC_PREFIX_REV:scripts/harness/install-codex.sh" >"$ESC_PREFIX/scripts/harness/install-codex.sh" 2>/dev/null; then
+  chmod +x "$ESC_PREFIX/scripts/harness/install-codex.sh"
+  O="$SB/f7a.out"
+  rc=$(run_home "$ESC_HOME" "$O" "$ESC_PREFIX/scripts/harness/install-codex.sh" --check "${ESC_SET[@]}" --workdir "$ESC_HOME/../escape")
+  if grep -q 'must be inside' "$O"; then
+    no "F7 the pre-fix adapter ($ESC_PREFIX_REV) refused the ../escape traversal for containment — the red control cannot reproduce the bug"
+  elif grep -q 'not a git work tree' "$O"; then
+    ok "F7 the pre-fix adapter ($ESC_PREFIX_REV) let '\$HOME/../escape' PAST containment (refused only later, 'not a git work tree') — F1 is falsifiable"
+  else
+    no "F7 the pre-fix traversal arm produced an unexpected shape (rc=$rc)"; sed 's/^/        /' "$O" | head -6
+  fi
+  O="$SB/f7b.out"
+  rc=$(run_home "$ESC_HOME" "$O" "$ESC_PREFIX/scripts/harness/install-codex.sh" --check "${ESC_SET[@]}" --workdir "$ESC_HOME/worklink")
+  if grep -q 'must be inside' "$O"; then
+    no "F7 the pre-fix adapter refused the symlinked workdir for containment — the red control cannot reproduce the bug"
+  else
+    ok "F7 the pre-fix adapter let the outside-pointing symlink PAST containment (rc=$rc, refused if at all for an unrelated reason) — F4 is falsifiable"
+  fi
+  O="$SB/f7c.out"
+  rc=$(run_home "$ESC_HOME" "$O" "$ESC_PREFIX/scripts/harness/install-codex.sh" --check "${ESC_SET[@]}" --workdir "$ESC_HOME/work" --api-key-file "$ESC_HOME/keys/outside.key")
+  if grep -q 'must live inside' "$O"; then
+    no "F7 the pre-fix adapter refused the symlinked key file for containment — the red control cannot reproduce the bug"
+  else
+    ok "F7 the pre-fix adapter did not refuse the outside-pointing key symlink for containment (rc=$rc) — F5 is falsifiable"
+  fi
+else
+  skip "F7 the pre-fix revision $ESC_PREFIX_REV is unavailable here (git show $ESC_PREFIX_REV:scripts/harness/install-codex.sh)"
+fi
+
+# ---------------------------------------------------------------------------------------------
+say ""
 say "codex installer test: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ] && { say "RESULT: PASS"; exit 0; } || { say "RESULT: FAIL"; exit 1; }
