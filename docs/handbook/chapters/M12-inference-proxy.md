@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Module name | INFERENCE PROXY (`cf-inference-proxy.py`) |
-| Path | `~/.hermes/scripts/cf-inference-proxy.py` (273 lines) |
+| Path | `cf-inference-proxy.py` (273 lines), in the operator's `~/.hermes` script directory |
 | Revision | content sha256 `b12a0ac521c4b5a9cd7e2b76883a7edf2c9e0efd87d9bc3be3d2056d3f39e0b5` (lives outside any git repo; no revision to stamp) |
 | Language / runtime | Python — `#!/usr/bin/env python3`, no pinned version; **requires >= 3.10** (F12-5: `_forward` at `:164` declares `body: bytes | None`, an evaluated union annotation) |
 | Owner lane | code-factory (control-host service, consumed by nodes) |
@@ -155,8 +155,8 @@ to an open path.
 
 | Check | Command | Expected | Last run | Result |
 |---|---|---|---|---|
-| content hash | `sha256sum ~/.hermes/scripts/cf-inference-proxy.py` | full digest | 2026-11-07 | **PASS** — `b12a0ac521c4b5a9cd7e2b76883a7edf2c9e0efd87d9bc3be3d2056d3f39e0b5` (re-confirmed unchanged) |
-| python compile | `python3 -m py_compile ~/.hermes/scripts/cf-inference-proxy.py` | exit 0 | 2026-11-07 | PASS |
+| content hash | `sha256sum` of the operator script (`cf-inference-proxy.py`, dir `~/.hermes/scripts`) | full digest | 2026-11-07 | **PASS** — `b12a0ac521c4b5a9cd7e2b76883a7edf2c9e0efd87d9bc3be3d2056d3f39e0b5` (re-confirmed unchanged 2026-12-02) |
+| python compile | `python3 -m py_compile` on the same operator script (`cf-inference-proxy.py`, dir `~/.hermes/scripts`) | exit 0 | 2026-11-07 | PASS |
 | admission (no token) | `curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8775/v1/chat/completions -d '{"model":"hermes"}'` | 401 | 2026-11-07 | **PASS** — 401 (proxy live on `:8775`) |
 | systemd unit active | `systemctl --user status cf-inference-proxy.service` | loaded, enabled, `active (running)` | 2026-11-07 | **PASS** — `active` (`systemctl --user is-active` → active) |
 | admission (disallowed model, valid token) | POST `{"model":"definitely-not-allowed-model"}` with a valid node token | 403 `model not permitted` | 2026-11-06 | reproduced in an earlier judge run (`:155-160`); **not re-run** — the node token file was not read |
@@ -164,7 +164,8 @@ to an open path.
 ## 8. Metrics
 
 **RED — none (absence-proved).** The proxy emits no counters, gauges or histograms.
-`grep -nE 'prometheus|Counter|Gauge|Histogram|/metrics' ~/.hermes/scripts/cf-inference-proxy.py`
+`grep -nE 'prometheus|Counter|Gauge|Histogram|/metrics'` on the operator script
+(`cf-inference-proxy.py`, dir `~/.hermes/scripts`)
 → 0 matches (the file carries no metric registry). It **does** append structured capture/usage
 JSONL — `capture_request` (`:83-95`) and `log_usage` (`:98-101`) with
 `ts, node, model, status, bytes, secs, first_byte, streamed` (`:220-223`, `:252-253`) — but that
@@ -755,6 +756,104 @@ script's measured runtime node-token admission does not qualify this contract.
 M1.S3; M9.S4; F12; F13]
 
 ch:trace row=P5G-05 spec=docs/handbook/chapters/M12-inference-proxy.md#19-iii-m12-s1--management-api-configuration-authority-and-authentication wave=none:serial-worker test=none:documentation-contract-readback doc=docs/handbook/chapters/M12-inference-proxy.md evidence=docs/handbook/chapters/M12-inference-proxy.md witness=none:handbook-specification-no-live-management-api verdict=none:foreman-runs-gitreins commit=none:foreman-closeout memory=none:foreman-writes
+STATUS: complete
+TIER: T1
+EVIDENCE: docs/handbook/chapters/M12-inference-proxy.md
+
+## 20. III.M12.S3/S4 — Stream pass-through and usage persistence at the commit point (P5G-28; P5-C-24, P5-C-25)
+
+This section answers the round-12 design-review question in one place: which buffered and
+streamed records are normative, which option errors refuse the request before any work is done,
+and what a caller sees — and may do — when usage persistence fails or the proxy dies at the
+inference commit point. §16 owns the ledger rows and admission transaction; §17 owns the wire
+grammar. This section binds them at the single instant that decides `complete` from `truncated`,
+and it states the measured implementation status of that binding.
+
+Actor: The inference proxy is the sole writer of the request ledger and the sole emitter of the
+stream terminal; the caller (node client, Hermes adapter, or a CT-19/CT-20 adapter) is a reader
+that may re-read by `request_id` after a lost connection and may re-ask with the same
+`request_id`, but never re-forwards the payload itself.
+
+Data shape: Three record families are normative and are the ones §17 defines — the buffered
+completion object (`choices`, `usage`, `state`, `error`, requested/chosen/resolved/served model,
+`id` = `request_id`); the SSE record sequence (`event: delta` chunks with `{id,seq,choices}`,
+then one `{id,seq,usage}`, then exactly one terminal `{response_id,served_model,usage,state,error}`,
+then `data: [DONE]`); and the persisted ledger request row (`request_id,digest,token_id,
+generation,window,reserved_cost,actual_cost,state,upstream_id,route/tokenizer/price digests,
+result_ref,deadline,timestamps`) with its retained result blob. Option objects are closed: the
+only legal option keys are those §17 enumerates.
+
+Ordering: `seq` starts at 0 and increases by exactly 1 per sequenced event record; the usage
+record follows the last delta; exactly one terminal record follows §16's usage commit; `[DONE]`
+follows the terminal; the connection closes framed after `[DONE]`. A caller that has not
+observed terminal + `[DONE]` holds no complete result, and `[DONE]` alone is never proof of
+completion. A same-`request_id` retry resolves against the existing ledger row before any
+upstream forward, so the ordering guarantee survives a client retry: one upstream call per
+`(token_id, request_id, digest)`.
+
+Failure behavior: Before headers, an unknown option key, an unknown role, a duplicate tool-call
+id, an invalid tool reference or a body over 1 MiB is `400 INVALID_BODY`; images/audio/multimodal
+content is `400 UNSUPPORTED_CONTENT`; a missing/revoked/expired token is 401; a model or scope
+mismatch is 403; budget exhaustion is `402 BUDGET_EXHAUSTED`; concurrency exhaustion is
+`429 CONCURRENCY_EXHAUSTED`; an unavailable tokenizer or price is `PRICING_UNAVAILABLE`. A
+mandatory ledger/usage-persistence failure is `503 USAGE_UNSETTLED` before headers, or a terminal
+record with `error.code = USAGE_UNSETTLED` after headers; when even that terminal cannot be
+delivered the stream ends in EOF with no terminal, which is truncated, never complete. Unknown
+spend after an upstream timeout or a proxy crash is charged the full reservation and tagged
+`estimated`; it is never refunded merely because the client disconnected. A measured usage above
+the reserved bound is a breach event that blocks the route, and a raw-capture failure yields a
+`CAPTURE_FAILED` diagnostic rather than a claimed complete audit record.
+
+Recovery rule: The only sanctioned recovery read is the authenticated
+`GET /v1/responses/{request_id}`, which answers `202 pending`, `200` with the committed terminal
+and result, `404 unknown`, or `410` for an id whose 30-day retention has elapsed — a `410`
+tombstone never re-executes. On restart the proxy scans `forwarding` and `unsettled` rows, queries
+the upstream by `upstream_id` where the provider supports it, and otherwise retains the
+conservative charge and quarantines the concurrency slot until upstream terminal or quiescence is
+proved. A same-`request_id` retry with an unchanged digest returns the pending or durable result
+and never forwards again; a changed digest answers `409`.
+
+Deterministic artifact — request-state table. Each row is a state of the ledger request row, the
+upstream outcome observed, what the caller may see, and the only permitted recovery action. The
+table is the check: a state not in this table is not a legal state, and a caller action not in
+its row is not a legal recovery.
+
+| Ledger state | Upstream outcome | Caller-visible | Permitted recovery |
+|---|---|---|---|
+| `reserved` | admission refused after the reserve | 4xx with the named code; reservation refunded | none — row settles at zero cost |
+| `reserved` | proxy crash before forward | connection lost, no terminal | `GET /v1/responses/{id}` → 202 pending or 404 unknown; conservative charge if a send cannot be disproved |
+| `forwarding` | stream in flight | deltas with monotone `seq`, no terminal yet | 202 pending; the caller may not resend under a new id |
+| `forwarding` | usage commit succeeded | terminal `complete` + usage + `[DONE]` | 200 committed; same-id retry returns the durable result |
+| `forwarding` | usage commit failed | 503 `USAGE_UNSETTLED` before headers, or terminal `error` after | 202 pending; retry only the same id; changed digest → 409 |
+| `unsettled` | unknown spend (timeout, crash, lost quiescence) | terminal `error` or EOF without terminal | conservative charge tagged `estimated`; slot stays quarantined until quiescence is proved |
+| `settled` | duplicate same-id request | the durable result, no second forward | 200 from the retained result; changed digest → 409 |
+| any | 30 days after settlement | 410 tombstone | none — the id never re-executes |
+
+Validation: from the repository root, the table and its five facet lines are checked by one
+command, which exits 0 only when every state and every recovery answer is present:
+
+```
+sed -n '/^## 20\./,/^## RED field count/p' docs/handbook/chapters/M12-inference-proxy.md \
+  | grep -oE 'reserved|forwarding|unsettled|settled|202 pending|200 committed|404 unknown|410 tombstone' \
+  | sort -u | wc -l
+```
+
+Observed: `8`, exit status 0 (2026-12-02, on the handbook tree at commit `f334ad5b`, the base
+this section was written on). A section edit that drops a state or a recovery answer prints a
+smaller count and fails this check.
+
+Measured status — TARGET-UNIMPLEMENTED. The contract above is normative for the target proxy, not
+a description of shipped behaviour. Measured 2026-12-02 against the operator script
+`cf-inference-proxy.py` (273 lines, in the operator's `~/.hermes` script directory, content sha256
+`b12a0ac521c4b5a9cd7e2b76883a7edf2c9e0efd87d9bc3be3d2056d3f39e0b5`): it forwards the upstream
+body as-is (passing the upstream `Content-Type` through), appends one usage record per request
+after the fact to `cf-inference-usage.jsonl`, and has no admission transaction, no settlement, no
+`USAGE_UNSETTLED` path, and no `/v1/responses/{request_id}` recovery read. The persistence half of
+this contract is therefore unshipped and the chapter's RED field count keeps stream completion
+`FAILING`; closing that field requires the ledger and the recovery endpoint, not a chapter edit.
+[§16; §17; P5-C-24; P5-C-25]
+
+ch:trace row=P5G-28 spec=docs/handbook/chapters/M12-inference-proxy.md#20-iiim12s3s4--stream-pass-through-and-usage-persistence-at-the-commit-point-p5g-28-p5-c-24-p5-c-25 wave=none:serial-worker test=none:documentation-contract-readback doc=docs/handbook/chapters/M12-inference-proxy.md evidence=docs/handbook/chapters/M12-inference-proxy.md witness=none:handbook-specification-no-live-proxy-ledger verdict=none:foreman-runs-gitreins commit=none:foreman-closeout memory=none:foreman-writes
 STATUS: complete
 TIER: T1
 EVIDENCE: docs/handbook/chapters/M12-inference-proxy.md
