@@ -423,13 +423,14 @@ PY
   fi
   cp "$WORK/node.json.good" "$NODE/.node/node.json"
 
-  # red 4: no manifest at all is a NOTE, not a silent pass and not a failure.
+  # No manifest still leaves harness identity unchecked, but the bus leg must fail closed.
   mv "$NODE/.node/node.json" "$WORK/node.json.bak"
   out=$(node_verify); rc=$?
-  if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -Fq 'harness_identity — no ~/.node/node.json on the node' \
+  if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -Fq 'harness_identity — no ~/.node/node.json on the node' \
+     && printf '%s\n' "$out" | grep -q '^  FAIL  bus_manifest' \
      && ! printf '%s\n' "$out" | grep -q '^  PASS  harness_identity' \
-     && printf '%s\n' "$out" | grep -Fxq 'VERIFY: PASS'; then
-    ok "verify:absent-manifest" "a node with no manifest -> a note saying the harness was not checked, exit $rc (not a PASS row)"
+     && printf '%s\n' "$out" | grep -Fxq 'VERIFY: FAIL (1)'; then
+    ok "verify:absent-manifest" "a node with no manifest -> harness note and bus manifest FAIL, exit $rc"
   else
     bad "verify:absent-manifest" "an absent manifest was not a named note (exit $rc)"
     printf '%s\n' "$out" | grep -E '^  (PASS|FAIL|WARN|\.\.)|^VERIFY' | tail -4 | sed 's/^/    | /'

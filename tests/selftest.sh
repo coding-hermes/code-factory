@@ -142,6 +142,103 @@ fixture_root() {
   printf '%s\n' "$dir"
 }
 
+# BEGIN cf162-bus-verification
+cf162_section() {
+say "81. verifier certifies the node's bus from the node (CF-162)"
+  local d source out rc arm
+  d=$(fixture_root) || { say "  FAIL  CF-162 fixture root"; selftest_fail; return; }
+  mkdir -p "$d/bin" "$d/home/.node" "$d/scripts"
+  cp -R "$HERE/scripts/." "$d/scripts/"
+  source="${CF162_VERIFY_SOURCE:-$HERE/scripts/verify-node.sh}"
+  cp "$source" "$d/scripts/verify-node.sh"
+  chmod +x "$d/scripts/verify-node.sh"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'case "$1" in' '  info|cp) exit 0 ;;' '  exec)' \
+    '    case "$*" in *NODE_PROJECT=*|*node-scripts*|*node-bus-worker.py*) exit 0 ;; esac' \
+    '    args=("$@"); i=0; while [ "$i" -lt "${#args[@]}" ]; do case "${args[$i]}" in bash|sh) break ;; esac; i=$((i+1)); done' \
+    '    [ "$i" -lt "${#args[@]}" ] || exit 98' \
+    '    body="${args[$((i+2))]:-}"; rest=("${args[@]:$((i+3))}")' \
+    '    case "$body" in "hostname -I") printf "192.0.2.10\n" ;; *) HOME="$CF162_HOME" exec /bin/bash -c "$body" "${rest[@]}" ;; esac ;;' \
+    '  *) exit 99 ;;' 'esac' > "$d/bin/bunker"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'out=; url=; while [ "$#" -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; *) url="$1"; shift ;; esac; done' \
+    'case "$url" in http://127.0.0.1:8767/health|http://crier.example:8767/health) code="$CF162_CODE"; printf "%s\n" "$url" >> "$CF162_CALLS" ;; */api/status) code=200 ;; */api/system/stats) code=401 ;; *) code=000 ;; esac' \
+    '[ -z "$out" ] || [ "$out" = /dev/null ] || printf "%s" "{\"auth_required\":true}" > "$out"' \
+    'printf "%s" "$code"; [ "$code" != 000 ]' > "$d/bin/curl"
+  chmod +x "$d/bin/bunker" "$d/bin/curl"
+  # The unrelated freshness and seed legs are isolated; the actual verifier and consumer run unchanged.
+  printf '%s\n' 'import sys' 'print("  PASS  freshness — fixture", file=sys.stderr)' > "$d/scripts/node_freshness.py"
+  printf '%s\n' 'import sys' 'print("  PASS  seed_drift — fixture", file=sys.stderr)' > "$d/scripts/node_seed_drift.py"
+  printf '%s\n' '#!/bin/sh' 'echo fixture-1' > "$d/bin/fixture-harness"
+  chmod +x "$d/bin/fixture-harness"
+  printf '{"bus":{"base":"http://crier.example:8767"},"harness":{"name":"fixture-harness","version":"fixture-1","binary":"%s"}}\n' "$d/bin/fixture-harness" > "$d/home/.node/node.json"
+  cf162_run() {
+    env -i PATH="$d/bin:$PATH" HOME="$d/home" \
+      CF162_HOME="$d/home" CF162_CODE="$1" CF162_CALLS="$d/calls" \
+      BUNKER_SERVER=fixture CRIER_URL=http://crier.example:8767 \
+      /bin/bash "${@:2}" 2>&1
+  }
+  # Immutable original verifier: use the same fixture, not a simulation of the bug.
+  if git -C "$HERE" show c70c3cf9:scripts/verify-node.sh > "$d/scripts/cf162-before.sh"; then
+    : > "$d/calls"
+    out=$(cf162_run 000 "$d/scripts/cf162-before.sh" --agent fixture); rc=$?
+    if [ "$rc" -eq 0 ] && [[ "$out" == *'VERIFY: PASS'* ]] \
+      && [[ "$out" != *bus* ]] && [[ "$out" != *crier* ]] && [ ! -s "$d/calls" ]; then
+      say "  PASS  CF-162 pre-fix: exit 0, VERIFY: PASS, no bus/criteria measurement"
+      printf '%s\n' "$out"
+    else
+      say "  FAIL  CF-162 pre-fix control did not reproduce false certification (exit $rc)"; selftest_fail
+      printf '%s\n' "$out"
+    fi
+  else
+    say "  FAIL  CF-162 pre-fix source unavailable"; selftest_fail
+  fi
+  : > "$d/calls"
+  out=$(cf162_run 000 "$d/scripts/verify-node.sh" --agent fixture); rc=$?
+  if [ "$rc" -eq 1 ] && [[ "$out" == *'  FAIL  bus_unreachable'*000* ]] \
+    && [[ "$out" == *'VERIFY: FAIL'* ]] && [ -s "$d/calls" ]; then
+    say "  PASS  CF-162 unreachable bus: named FAIL with 000, exit $rc"
+    printf '%s\n' "$out"
+  else
+    say "  FAIL  CF-162 unreachable bus was certified or not measured (exit $rc)"; selftest_fail
+    printf '%s\n' "$out"
+  fi
+  printf '{"bus":{"base":"http://127.0.0.1:8767"},"harness":{"name":"fixture-harness","version":"fixture-1","binary":"%s"}}\n' "$d/bin/fixture-harness" > "$d/home/.node/node.json"
+  : > "$d/calls"
+  out=$(cf162_run 200 "$d/scripts/verify-node.sh" --agent fixture); rc=$?
+  if [ "$rc" -eq 0 ] && [[ "$out" == *'  PASS  bus_reachable'*200* ]] \
+    && [[ "$out" == *'VERIFY: PASS'* ]] && [ -s "$d/calls" ]; then
+    say "  PASS  CF-162 reachable bus: measured 200, VERIFY: PASS, exit $rc"
+    printf '%s\n' "$out"
+  else
+    say "  FAIL  CF-162 reachable bus did not verify (exit $rc)"; selftest_fail
+    printf '%s\n' "$out"
+  fi
+  mv "$d/home/.node/node.json" "$d/manifest"
+  out=$(cf162_run 200 "$d/scripts/verify-node.sh" --agent fixture); rc=$?
+  if [ "$rc" -ne 0 ] && [[ "$out" == *'  FAIL  bus_manifest'* ]] && [[ "$out" != *'VERIFY: PASS'* ]]; then
+    say "  PASS  CF-162 absent manifest fails closed"
+  else
+    say "  FAIL  CF-162 absent manifest was not refused (exit $rc)"; selftest_fail
+    printf '%s\n' "$out"
+  fi
+  mv "$d/manifest" "$d/home/.node/node.json"
+  out=$(cf162_run 000 "$d/scripts/node-create.sh" --project fixture --agent fixture --harness hermes); rc=$?
+  if [ "$rc" -eq 1 ] && [[ "$out" == *'  FAIL  bus_unreachable'*000* ]] \
+    && [[ "$out" == *'NODE INCOMPLETE'* ]] && [[ "$out" != *'NODE CREATED:'* ]]; then
+    say "  PASS  CF-162 node-create refuses red bus verification, exit $rc"
+    printf '%s\n' "$out"
+  else
+    say "  FAIL  CF-162 node-create admitted red bus verification (exit $rc)"; selftest_fail
+    printf '%s\n' "$out"
+  fi
+  unset -f cf162_run
+  rm -rf "$d"
+}
+# A focused mode allows the hermetic section to run without unrelated networked suite legs.
+if [ "${CF162_ONLY:-0}" = 1 ]; then cf162_section; [ "$fails" -eq 0 ] && finish 0 || finish 1; fi
+# END cf162-bus-verification
+
 # ch:trace row=CF-443 spec=docs/handbook/OUTLINE.md#M4-board wave=none:serial test=docs/audits/cf443-selftest-abort-proof.sh doc=docs/audits/cf443-selftest-abort-proof.md evidence=docs/audits/cf443-selftest-abort-proof.md witness=none:local-hermetic-fixture verdict=none:foreman-runs-and-judges commit=none:worker-commit memory=none:foreman-closeout
 
 say "1. every script parses"
@@ -1811,6 +1908,8 @@ cat > "$tmpd/bin/bunker" <<'EOF'
 # 127.0.0.1 would measure that refusal instead of the auth legs these arms name.
 for a in "$@"; do
   case "$a" in *seed-applied.json*) exec bash -c "${!#}" ;; esac
+  case "$a" in *node.json*) printf 'PRESENT\n%s\n' '{"bus":{"base":"http://fixture.invalid:8767"},"harness":{"name":"fixture","version":"fixture-1"}}'; exit 0 ;; esac
+  case "$a" in *'p="${1:-}"'*) printf '/fixture\tfixture-1\n'; exit 0 ;; esac
   case "$a" in *hostname\ -I*) echo 192.0.2.10; exit 0 ;; esac
 done
 echo ALIVE fixture
@@ -6391,7 +6490,12 @@ prefix_rc=$?
 cat > "$vn/bin/bunker" <<'EOF'
 #!/usr/bin/env bash
 printf 'exec\n' >> "${FIXTURE_LOG:?}"
-exec bash -c "${!#}"
+args=("$@"); i=0
+while [ "$i" -lt "${#args[@]}" ]; do
+  case "${args[$i]}" in bash|sh) break ;; esac
+  i=$((i+1))
+done
+exec "${args[$i]}" -c "${args[$((i+2))]}" "${args[@]:$((i+3))}"
 EOF
 cat > "$vn/bin/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -6413,6 +6517,8 @@ chmod +x "$vn/bin/bunker" "$vn/bin/curl"
 # The node home: the fixture seed applied by the REAL seeder (same tar the arms above built), and a
 # clean checkout level with origin so step 5 PASSes instead of warning.
 python3 -B "$SEED" apply --tar "$tmpd/seed.tar" --record "$tmpd/seed.tar.json" --home "$vn/home" >/dev/null 2>&1
+mkdir -p "$vn/home/.node"
+printf '%s\n' '{"bus":{"base":"http://fixture.invalid:8767"},"harness":{"name":"true","version":"true","binary":"/usr/bin/true"}}' > "$vn/home/.node/node.json"
 git init -q -b main --bare "$vn/origin.git"
 git clone -q "$vn/origin.git" "$vn/home/repo" 2>/dev/null
 git -C "$vn/home/repo" -c user.email=fixture@example.invalid -c user.name=fixture \
@@ -6662,11 +6768,15 @@ cat > "$cf270/bin/bunker" <<'EOF'
 #!/usr/bin/env bash
 # CF-270: record the argv, never run it.
 printf '%s\n' "$*" >> "${FIXTURE_LOG:?}"
-printf 'ALIVE fixture-node\n'
+case "$*" in
+  *node.json*) printf 'PRESENT\n%s\n' '{"bus":{"base":"http://fixture.invalid:8767"},"harness":{"name":"fixture","version":"fixture-1"}}' ;;
+  *'p="${1:-}"'*) printf '/fixture\tfixture-1\n' ;;
+  *) printf 'ALIVE fixture-node\n' ;;
+esac
 EOF
 cat > "$cf270/bin/curl" <<'EOF'
 #!/usr/bin/env bash
-printf '000'
+case "$*" in *http://fixture.invalid:8767/health*) printf '200' ;; *) printf '000' ;; esac
 EOF
 chmod +x "$cf270/bin/bunker" "$cf270/bin/curl"
 cf270_run() {  # cf270_run <port>: a fresh record per run, the REAL verifier, stub transport
@@ -8725,6 +8835,7 @@ done
 hp="${u#*://}"; hp="${hp%%/*}"
 case "$hp" in 127.0.0.1:10800) inner=1 ;; *) inner=0 ;; esac
 case "$u" in
+  http://fixture.invalid:8767/health) c=200 ;;
   */api/system/stats) if [ "$inner" = 1 ]; then c="${CURL_IN_STATS:-401}"; else c="${CURL_STATS:-401}"; fi ;;
   *)                  if [ "$inner" = 1 ]; then c="${CURL_IN:-200}"; else c="${CURL_CODE:-200}"; fi ;;
 esac
@@ -8740,6 +8851,8 @@ python3 -B "$HERE/scripts/node_seed.py" build --manifest "$cf224/seed.manifest" 
   --repo-root "$cf224/seed-src" --out "$cf224/seed.tar" >/dev/null 2>&1
 python3 -B "$HERE/scripts/node_seed.py" apply --tar "$cf224/seed.tar" \
   --record "$cf224/seed.tar.json" --home "$cf224/home" >/dev/null 2>&1
+mkdir -p "$cf224/home/.node"
+printf '%s\n' '{"bus":{"base":"http://fixture.invalid:8767"},"harness":{"name":"true","version":"true","binary":"/usr/bin/true"}}' > "$cf224/home/.node/node.json"
 git init -q -b main --bare "$cf224/origin.git"
 git clone -q "$cf224/origin.git" "$cf224/home/repo" 2>/dev/null
 git -C "$cf224/home/repo" -c user.email=fixture@example.invalid -c user.name=fixture \
@@ -10466,5 +10579,6 @@ else
 fi
 rm -rf "$cf284"
 
+cf162_section
 say ""
 [ "$fails" -eq 0 ] && finish 0 || finish 1

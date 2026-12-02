@@ -40,6 +40,12 @@ scripts/bunker-server-install.sh --check
 scripts/node-create.sh --project myrepo --repo https://github.com/you/myrepo --harness hermes
 ```
 
+The node's layer 00 probes `CRIER_URL/health`; `node-create.sh` forwards `CRIER_URL` to the
+in-node apply. On a successful unscoped apply, the node manifest's `bus.base` is selected from
+non-empty `CRIER_BASE`, then `CRIER_URL`, then `http://crier.example:8767`. `CRIER_BASE` is a
+manifest override, not a substitute for the required `CRIER_URL` probe. Keep the two aligned if
+both are set; `node-create.sh` explicitly forwards `CRIER_URL`, not `CRIER_BASE`.
+
 On a host with no bunker server, no Crier and no repo, all three commands reach their checkers and
 fail with the missing value named. That is the honest result on a fresh host, and every message
 tells you which value to supply.
