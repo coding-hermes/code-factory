@@ -9874,4 +9874,89 @@ fi
 rm -rf "$cf271"
 
 say ""
+say "the node-side seed-record guard is the script's own invocation, it refuses a truncated record, and the pre-fix form does not (CF-296)"
+# CF-296: the node-side preflight was `python3 - "$REC" -c '<program>'` — `-` makes python read the
+# PROGRAM from stdin (empty: the exec stream forwards no stdin) and the rest becomes that program's
+# argv, so the guard exited 0 on every record and `RECORD=2` was unreachable; a truncated record then
+# reached node_seed.py check and was reported as a seeder failure. The arms below do not restate the
+# invocation: they EXTRACT the guard and its then-branch out of scripts/node_seed_drift.py and run
+# them verbatim, so a future edit that reorders the argv is measured here instead of assumed.
+# The red control is the blob at 9d6efc80^ (the commit that fixed it) — NOT ac695b30, which already
+# carries the fixed form and would make the control green on both sides.
+ac3=$(mktemp -d)
+mkdir -p "$ac3/bin" "$ac3/node/.hermes"
+# The stub node: `bunker exec ... -- <cmd>` runs the command locally, like the CF-250 arm's fixture.
+printf '%s\n' '#!/usr/bin/env bash' 'exec bash -c "${!#}"' > "$ac3/bin/bunker"
+chmod +x "$ac3/bin/bunker"
+# A record truncated mid-document, and the same record intact.
+printf '%s' '{"files": [{"path": "prompts/foreman.md", "sha256": "ab' > "$ac3/node/.hermes/seed-applied.json"
+ac3_trunc="$ac3/node/.hermes/seed-applied.json"
+printf '%s\n' '{"files": [{"path": "prompts/foreman.md", "sha256": "ab"}]}' > "$ac3/good.json"
+ac3_harness() {  # ac3_harness <node_seed_drift.py> <record> — extract the guard, run it verbatim
+  awk '/^if ! python3/{f=1} f{print; if ($0 == "fi") exit}' "$1" > "$ac3/guard.sh"
+  { printf 'set -u\nREC="$1"\n'; cat "$ac3/guard.sh"; printf 'echo "RECORD=1"\n'; } > "$ac3/run.sh"
+  bash "$ac3/run.sh" "$2" </dev/null 2>/dev/null
+}
+# AC-1: the extracted guard is `python3 -c '<program>' "$REC"` — the program BEFORE the record, and
+# never the `-` form that reads the program from stdin.
+awk '/^if ! python3/{print; exit}' "$NSD" > "$ac3/line"
+if grep -Eq '^if ! python3 -c .* "\$REC" >/dev/null 2>&1; then$' "$ac3/line" \
+  && ! grep -Fq 'python3 - "$REC"' "$ac3/line"; then
+  say "  PASS  the node-side guard runs the program with the record as argv[1]: $(cat "$ac3/line")"
+else
+  say "  FAIL  the node-side guard is not \`python3 -c <program> \"\$REC\"\`: $(cat "$ac3/line")"; selftest_fail
+fi
+# AC-3: the extracted invocation, run on a truncated record, takes the corrupt-record branch.
+out=$(ac3_harness "$NSD" "$ac3_trunc"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "RECORD=2" ]; then
+  say "  PASS  the extracted guard on a truncated record -> RECORD=2 (corrupt record, exit $rc)"
+else
+  say "  FAIL  the extracted guard on a truncated record -> '${out:-<empty>}' (exit $rc), want RECORD=2"; selftest_fail
+fi
+# ... and it is not a guard that refuses everything: the same extraction on an intact record passes.
+out=$(ac3_harness "$NSD" "$ac3/good.json"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "RECORD=1" ]; then
+  say "  PASS  the same extracted guard on an intact record -> RECORD=1 (the guard can accept)"
+else
+  say "  FAIL  the extracted guard on an intact record -> '${out:-<empty>}' (exit $rc), want RECORD=1"; selftest_fail
+fi
+# RED CONTROL: the pre-fix form, extracted the same way, runs the empty stdin as the program and
+# calls the truncated record parseable — RECORD=2 unreachable, so the arm above fails there.
+if git -C "$HERE" show '9d6efc80^:scripts/node_seed_drift.py' > "$ac3/prefix-node_seed_drift.py" 2>/dev/null \
+  && grep -Fq 'python3 - "$REC" -c ' "$ac3/prefix-node_seed_drift.py"; then
+  out=$(ac3_harness "$ac3/prefix-node_seed_drift.py" "$ac3_trunc"); rc=$?
+  if [ "$rc" -eq 0 ] && [ "$out" = "RECORD=1" ]; then
+    say "  PASS  pre-fix 9d6efc80^ control: the extracted guard calls the same truncated record parseable -> RECORD=1 (the arm detects CF-296)"
+  else
+    say "  FAIL  pre-fix control did not reproduce the dead guard -> '${out:-<empty>}' (exit $rc)"; selftest_fail
+  fi
+else
+  say "  FAIL  pre-fix source 9d6efc80^:scripts/node_seed_drift.py unavailable or already fixed"; selftest_fail
+fi
+# AC-2 end to end: the tool in bunker mode over a node whose record is truncated reports the record
+# as unparseable — not `node_seed.py check on the node gave no usable verdict`, which is the seeder
+# failure the dead guard produced.
+out=$(env PATH="$ac3/bin:$PATH" HOME="$ac3/node" python3 -B "$NSD" --agent cf-fixture --server fixture 2>&1); rc=$?
+if [ "$rc" -eq 3 ] && printf '%s\n' "$out" | grep -Fq 'does not parse' \
+  && ! printf '%s\n' "$out" | grep -Fq 'gave no usable verdict'; then
+  say "  PASS  a truncated record on the node -> exit $rc, the record 'does not parse' (not a seeder failure)"
+else
+  say "  FAIL  a truncated record on the node did not name the corrupt record (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+# RED CONTROL for AC-2: the pre-fix module, same node, same truncated record -> seeder failure.
+cp -r "$HERE/scripts" "$ac3/prefix-scripts" && cp "$ac3/prefix-node_seed_drift.py" "$ac3/prefix-scripts/node_seed_drift.py" \
+  && rm -rf "$ac3/prefix-scripts/__pycache__"
+out=$(env PATH="$ac3/bin:$PATH" HOME="$ac3/node" python3 -B "$ac3/prefix-scripts/node_seed_drift.py" \
+  --agent cf-fixture --server fixture 2>&1); rc=$?
+if [ "$rc" -eq 3 ] && printf '%s\n' "$out" | grep -Fq 'gave no usable verdict' \
+  && ! printf '%s\n' "$out" | grep -Fq 'does not parse'; then
+  say "  PASS  pre-fix 9d6efc80^ control: the same node and record -> exit $rc, the seeder failure (the arm detects CF-296)"
+else
+  say "  FAIL  pre-fix control did not reproduce the seeder failure (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+rm -rf "$ac3"
+
+say ""
 [ "$fails" -eq 0 ] && finish 0 || finish 1
