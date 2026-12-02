@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Reap only fixed user-space caches and expired node job/clone directories."""
+
 # ch:trace row=CF-290 spec=docs/handbook/chapters/M8-safety.md#s1 wave=none:serial test=tests/test_reclaim.py doc=docs/handbook/chapters/M8-safety.md evidence=none:commit-body witness=cmd:probe exit-124-pre-fix verdict=none:judged-after-merge commit=none:self-referential-hash memory=none:foreman-writes
 
 from __future__ import annotations
@@ -118,20 +119,28 @@ def reclaim(
         if reason:
             record(path, 0, "skipped", reason)
             return 0, False
-        if path.is_dir():
-            size = 0
-            complete = True
-            for child in sorted(path.iterdir()):
-                freed, removed = remove(child)
-                size += freed
-                complete = complete and removed
-            if complete and not dry_run:
-                path.rmdir()
-            return size, complete
-        size = path.stat().st_size
-        if not dry_run:
-            path.unlink()
-        return size, True
+        try:
+            if path.is_dir():
+                size = 0
+                complete = True
+                for child in sorted(path.iterdir()):
+                    freed, removed = remove(child)
+                    size += freed
+                    complete = complete and removed
+                if complete and not dry_run:
+                    path.rmdir()
+                return size, complete
+            size = path.stat().st_size
+            if not dry_run:
+                path.unlink()
+            return size, True
+        except OSError:
+            # CF-295: a mid-tree unreadable entry (mode-000 directory, vanished
+            # file) must not abort the run through main's rc=2 handler — the
+            # pre-fix behavior deleted readable siblings first and then died
+            # with no JSON summary. Record it, refuse this subtree, keep going.
+            record(path, 0, "skipped", "skipped:unreadable")
+            return 0, False
 
     def target(path, ttl_hours, class_reason):
         reason = safety_reason(root_path, path)
@@ -170,7 +179,9 @@ def reclaim(
                 "absent" if not parent.exists() else "skipped",
                 "absent" if not parent.exists() else "not a directory",
             )
-    total = sum(entry["bytes"] for entry in entries)
+    # CF-295: reclaimed_bytes counts only reaped entries — a kept or skipped
+    # tree's bytes were not freed by this run and must not be reported as such.
+    total = sum(entry["bytes"] for entry in entries if entry["action"] == "reaped")
     return {
         "root": str(root_path),
         "reclaimed_bytes": total,
@@ -214,7 +225,10 @@ def main(argv=None) -> int:
             reason = "symlink not followed"
         if entry["bytes"] or entry["action"] == "reaped":
             verb = "would free" if args.dry_run else "freed"
-            reason = f"{entry['bytes'] / 1000000:.1f} MB {verb} from {entry['path']} ({reason})"
+            # One divisor everywhere (CF-295): the JSON field is reclaimed_mib,
+            # so the human line reports the same MiB figure instead of a
+            # decimal-MB number that disagreed with the JSON by ~4.9%.
+            reason = f"{entry['bytes'] / 1048576:.1f} MiB {verb} from {entry['path']} ({reason})"
         print(f"  {action}  {entry['name']} — {reason}")
     if not result["reclaimed_bytes"]:
         print("  note reclaim — nothing to reclaim")

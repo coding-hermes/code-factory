@@ -262,6 +262,45 @@ class Reclaim(unittest.TestCase):
             self.assertEqual((outside / "payload").read_bytes(), b"untouched")
         # The temporary tree above is removed by the with-block, on every path.
 
+    def test_unreadable_child_skipped_and_json_emitted(self):
+        """CF-295: one unreadable entry must not abort the run.
+
+        The pre-fix `remove` had no per-child OSError handler, so a mode-000
+        directory aborted the whole run through main's rc=2 handler — after
+        readable siblings had already been deleted, and with the JSON summary
+        never emitted. The fix records `skipped:unreadable`, keeps rc=0 with
+        valid JSON, still reaps the readable caches, and counts only reaped
+        entries into reclaimed_bytes (the partially refused cache contributes
+        nothing).
+        """
+        if os.geteuid() == 0:
+            self.skipTest("chmod 000 does not block root")
+        good = self.payload(".cache/pip", old=True)
+        bad = self.payload(".cache/go-build", old=True)
+        locked = bad / "locked"
+        locked.mkdir()
+        locked.chmod(0o000)
+        # Creating `locked` freshened the mtimes the age gate reads; age every
+        # component back so both caches are judged expired.
+        stamp = time.time() - 48 * 3600
+        for path in (locked, bad, good / "payload", good):
+            os.utime(path, (stamp, stamp))
+        # Restore the mode so TemporaryDirectory cleanup can remove the tree.
+        self.addCleanup(locked.chmod, 0o755)
+        result = self.cli("run", "--root", str(self.root), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout.splitlines()[-1])
+        unreadable = [
+            e for e in summary["entries"] if e["reason"] == "skipped:unreadable"
+        ]
+        self.assertEqual(len(unreadable), 1)
+        self.assertEqual(unreadable[0]["name"], ".cache/go-build/locked")
+        self.assertTrue(locked.exists(), "unreadable child must survive")
+        self.assertTrue(bad.exists(), "partially refused cache must survive")
+        self.assertFalse(good.exists(), "readable cache is still reaped")
+        self.assertEqual(summary["reclaimed_bytes"], 4096)
+        self.assertEqual(summary["reclaimed_mib"], round(4096 / 1048576, 3))
+
     def test_targets(self):
         result = self.cli("targets")
         self.assertEqual(result.returncode, 0)
