@@ -2365,6 +2365,10 @@ drift_git_form() {  # $1=repo $2=ref -> prints the tool report, returns the tool
   env -u GIT_DIR -u GIT_WORK_TREE GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
     python3 -B "$HERE/scripts/board_drift.py" check --workdir "$1" --ref "$2" 2>&1
 }
+drift_git_form_committed() {  # $1=repo $2=ref -> committed-tree mode report (CF-476)
+  env -u GIT_DIR -u GIT_WORK_TREE GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    python3 -B "$HERE/scripts/board_drift.py" check --workdir "$1" --ref "$2" --committed 2>&1
+}
 drift_repo="$tmpd/head-ancestry"
 mkdir -p "$drift_repo/.coding-hermes/board"
 printf '%s\n' '{"id":"CF-001","title":"fixture","status":"pending"}' \
@@ -2404,6 +2408,64 @@ if [ -n "$drift_base" ] && [ -n "$drift_tip" ]; then
     say "  PASS  git-form ancestry absent (HEAD=$drift_sibling not an ancestor of main=$drift_tip) -> RESULT: DRIFT"
   else
     say "  FAIL  git-form ancestry absent (exit $drift_rc)"; selftest_fail
+    printf '%s\n' "$drift_out"
+  fi
+  # CF-476: --committed measures HEAD's committed board against the ref and NAMES an
+  # uncommitted worktree delta instead of grading it. Three directions on the same
+  # fixture repo: clean -> OK; worktree-only row -> OK plus a NOTE naming the id while
+  # the default mode still reds the same tree (the pre-fix behaviour); a genuinely
+  # divergent COMMITTED row -> DRIFT, exit 1.
+  drift_fixture_git "$drift_repo" checkout -q --detach "$drift_base" \
+    && drift_fixture_git "$drift_repo" reset -q --hard
+  drift_out=$(drift_git_form_committed "$drift_repo" main); drift_rc=$?
+  if [ "$drift_rc" -eq 0 ] \
+    && printf '%s\n' "$drift_out" | grep -Fxq 'RESULT: OK' \
+    && printf '%s\n' "$drift_out" | grep -Fq 'NOTE  worktree — tasks.jsonl: identical to HEAD' \
+    && ! printf '%s\n' "$drift_out" | grep -Fq 'Traceback (most recent call last)'; then
+    say "  PASS  committed mode on a clean tree -> RESULT: OK"
+  else
+    say "  FAIL  committed mode on a clean tree (exit $drift_rc)"; selftest_fail
+    printf '%s\n' "$drift_out"
+  fi
+  drift_marker=CF-976-worktree-only
+  printf '%s\n' "{\"id\":\"$drift_marker\",\"title\":\"worktree-only\",\"status\":\"pending\"}" \
+    >> "$drift_repo/.coding-hermes/board/tasks.jsonl"
+  drift_out=$(drift_git_form_committed "$drift_repo" main); drift_rc=$?
+  drift_old=$(drift_git_form "$drift_repo" main); drift_old_rc=$?
+  if [ "$drift_rc" -eq 0 ] \
+    && printf '%s\n' "$drift_out" | grep -Fxq 'RESULT: OK' \
+    && printf '%s\n' "$drift_out" | grep -Fq "NOTE  worktree — tasks.jsonl: differs from HEAD — uncommitted ids: $drift_marker" \
+    && ! printf '%s\n' "$drift_out" | grep -Fq 'FAIL  '; then
+    if [ "$drift_old_rc" -ne 0 ] && printf '%s\n' "$drift_old" | grep -Fq 'RESULT: DRIFT' \
+      && printf '%s\n' "$drift_old" | grep -Fq "FAIL  board extra ids — $drift_marker"; then
+      say "  PASS  committed mode names the worktree-only row ($drift_marker) and stays OK; default mode still reds that tree"
+    else
+      say "  FAIL  default mode did not red the worktree-only row (exit $drift_old_rc); the committed arm proves nothing on its own"; selftest_fail
+      printf '%s\n' "$drift_old"
+    fi
+  else
+    say "  FAIL  committed mode on a worktree-only row (exit $drift_rc)"; selftest_fail
+    printf '%s\n' "$drift_out"
+  fi
+  drift_fixture_git "$drift_repo" add -A \
+    && drift_fixture_git "$drift_repo" commit -qm 'fixture: divergent committed row'
+  drift_out=$(drift_git_form_committed "$drift_repo" main); drift_rc=$?
+  if [ "$drift_rc" -eq 1 ] \
+    && printf '%s\n' "$drift_out" | grep -Fq 'RESULT: DRIFT (' \
+    && printf '%s\n' "$drift_out" | grep -Fq "FAIL  board extra ids — $drift_marker"; then
+    say "  PASS  committed mode reds a genuinely divergent COMMITTED row"
+  else
+    say "  FAIL  committed mode on a committed divergence (exit $drift_rc)"; selftest_fail
+    printf '%s\n' "$drift_out"
+  fi
+  drift_out=$(env -u GIT_DIR -u GIT_WORK_TREE GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    python3 -B "$HERE/scripts/board_drift.py" check --workdir "$drift_repo" --ref main \
+    --committed --published-dir "$tmpd" 2>&1); drift_rc=$?
+  if [ "$drift_rc" -eq 2 ] \
+    && printf '%s\n' "$drift_out" | grep -Fq 'cannot be combined with --published-dir'; then
+    say "  PASS  committed mode refuses --published-dir as a usage error (exit 2)"
+  else
+    say "  FAIL  committed mode + --published-dir was not a usage error (exit $drift_rc)"; selftest_fail
     printf '%s\n' "$drift_out"
   fi
 else

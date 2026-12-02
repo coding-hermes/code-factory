@@ -234,6 +234,23 @@ since `8d6b303b` (2026-11-14 11:19) added cooldown columns to `read_rows()`, lea
 on the published tip with no gate that noticed (CF-439). The fixture is repaired here so the arm's
 evidence runs again.
 
+**Committed-tree drift mode (2026-12-02, CF-476).** The drift row in the table above measures
+the WORKING COPY, which in a checkout four lanes share also measures whichever sibling holds an
+uncommitted row — the way CF-421's judge FAILed a correct change while the same command was green
+at its landing tip. `python3 scripts/board_drift.py check --workdir <path> --ref origin/main
+--committed` compares `HEAD:.coding-hermes/board/<file>` against `<ref>:<file>` for both board
+files and still measures the worktree copy, printing a difference from HEAD as a named
+non-failing `NOTE  worktree — tasks.jsonl: differs from HEAD — uncommitted ids: <ids>` line. A
+divergent COMMITTED row still prints `RESULT: DRIFT` and exits 1; `--committed` with
+`--published-dir` exits 2 as a usage error. Measured on a detached worktree of `6d0d532e`: clean
+tree → `RESULT: OK`; one row (`CF-9999`) appended and left uncommitted → default mode
+`RESULT: DRIFT (3 failed)`, committed mode `RESULT: OK` plus the NOTE naming `CF-9999`; the same
+row committed → `RESULT: DRIFT (4 failed)`, exit 1. `tests/selftest.sh` arm 29 carries all three
+directions plus the usage refusal, asserting the default mode still reds the worktree-only tree
+so the arm cannot pass on the pre-fix behaviour. The row-selection rule this implies (criteria
+must name the commit they measure, never the live shared worktree) is written in
+`docs/BOARD.md` §Committed-tree mode.
+
 **Population rule (2026-11-16, CF-475).** Evidence resolves against two stores with
 different lifetimes: the committed `events.jsonl`, and `.gitreins/history`, which
 `.gitignore:12` keeps out of git and which is therefore absent from every fresh clone and

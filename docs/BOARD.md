@@ -141,12 +141,37 @@ mistakes — an unknown flag, a missing argument, or a `--workdir`, `--repo` or 
 path that is not a readable directory — print usage and exit 2; drift exits 1 and a clean board
 exits 0.
 
+### Committed-tree mode (CF-476)
+
+In a shared checkout the worktree's board copy is not the change under test: another lane can
+hold an uncommitted row at the minute a criterion runs, which is how CF-421's judge FAILed a
+correct change. When a criterion is about a COMMITTED change, measure the committed tree:
+
+```sh
+python3 scripts/board_drift.py check --workdir <path> --ref origin/main --committed
+```
+
+`--committed` compares `HEAD:.coding-hermes/board/<file>` against `<ref>:<file>` for both board
+files, so byte parity, the event and task censuses and the divergence rows all describe commits.
+The worktree copy is still measured, and a difference from HEAD is printed as a named,
+non-failing line — `NOTE  worktree — tasks.jsonl: differs from HEAD — uncommitted ids: <ids>` —
+never as drift. A genuinely divergent COMMITTED row still prints `RESULT: DRIFT` and exits 1,
+and `--committed` combined with `--published-dir` is a usage error (exit 2).
+
+The row-selection rule this implies: a board-parity criterion must name the commit it measures
+and be run where HEAD is that commit — a clean worktree, or `--committed` — never as
+`--workdir . --ref origin/main` against a live shared checkout, which grades whichever sibling
+lanes happen to be mid-write instead of the change.
+
 Observed on 2026-11-03 before the workdir repair: the registered code-factory workdir
 (`~/proj-wt-code-factory-bankai-20261030`) carried 61 tasks rows / 66 events rows against
 88 / 124 at `origin/main` `6e8621f`. CF-053, CF-064, CF-065, CF-075 and PERF-014 read
 `pending` there while `complete` at `origin/main`. This is a dated observation, not a current
 health claim. `scripts/board_drift.py` is the re-runnable tool; `tests/selftest.sh` arm 29
-proves its divergent, identical, empty, missing-file and malformed-record fixture paths.
+proves its divergent, identical, empty, missing-file and malformed-record fixture paths, and its
+committed-mode arms prove a clean tree (`RESULT: OK`), a worktree-only row named by a `NOTE`
+while the default mode reds the same tree, a divergent COMMITTED row (`RESULT: DRIFT`, exit 1),
+and the `--committed --published-dir` usage refusal (exit 2).
 
 ## Current measured state (newest snapshot names the tip it was measured at)
 

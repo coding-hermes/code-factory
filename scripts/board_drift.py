@@ -6,6 +6,11 @@ either side is a FAIL naming the parse error, so identical corruption on both
 sides cannot pass. Usage mistakes (an unknown flag, a missing argument, a
 --workdir/--repo/--published-dir path that is not a readable directory) print
 usage and exit 2, distinct from drift (exit 1) and a clean board (exit 0).
+
+`--committed` (CF-476) measures the COMMITTED tree — HEAD's board files against
+the published ref — and reports an uncommitted worktree difference as a named
+`NOTE` line instead of drift, so a sibling lane's in-flight row cannot red a
+criterion that is about the committed change.
 """
 
 import argparse
@@ -33,6 +38,10 @@ class Report:
     def row(self, passed, check, value):
         self.failed += not passed
         print(f"{'PASS' if passed else 'FAIL'}  {check} — {value}")
+
+    def note(self, check, value):
+        """A measured condition that is not a verdict — never counted as a failure."""
+        print(f"NOTE  {check} — {value}")
 
     def finish(self):
         print(f"RESULT: DRIFT ({self.failed} failed)" if self.failed else "RESULT: OK")
@@ -68,6 +77,69 @@ def read_board(directory, side, report):
         else:
             report.row(True, f"{side} files", f"{name}: {len(contents[name])} bytes")
     return contents
+
+
+def read_board_from_git(repo, rev, side, report):
+    """Read the board files out of a COMMITTED tree (`<rev>:<path>`), not the disk."""
+    contents = {}
+    for name in FILES:
+        try:
+            contents[name] = git(repo, "show", f"{rev}:{BOARD / name}")
+        except ValueError as exc:
+            report.row(False, f"{side} files", f"{name}: {exc}")
+        else:
+            report.row(
+                True,
+                f"{side} files",
+                f"{rev}:{BOARD / name}: {len(contents[name])} bytes",
+            )
+    return contents
+
+
+def _ids_in(data):
+    """Every row/event id a board file carries; unparseable lines contribute nothing."""
+    found = set()
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line.decode("utf-8"))
+        except (ValueError, UnicodeError, RecursionError):
+            continue
+        if isinstance(record, dict) and record.get("id") is not None:
+            found.add(record["id"])
+    return found
+
+
+def note_worktree_delta(workdir, committed, report):
+    """CF-476: name a worktree copy that differs from HEAD; never fail on it.
+
+    A shared checkout routinely carries another lane's uncommitted board row. In
+    committed mode that difference is a measurement, not drift: the line says
+    which file differs and which ids the worktree carries that HEAD does not.
+    """
+    board = workdir / BOARD
+    for name in FILES:
+        try:
+            on_disk = (board / name).read_bytes()
+        except (OSError, ValueError) as exc:
+            report.note("worktree", f"{name}: unreadable on disk ({exc})")
+            continue
+        committed_bytes = committed.get(name)
+        if committed_bytes is None:
+            report.note("worktree", f"{name}: no committed copy to compare")
+            continue
+        if on_disk == committed_bytes:
+            report.note("worktree", f"{name}: identical to HEAD")
+            continue
+        ids = sorted(
+            str(value) for value in _ids_in(on_disk) - _ids_in(committed_bytes)
+        )
+        named = ", ".join(ids) if ids else "none identified (bytes differ only)"
+        report.note(
+            "worktree",
+            f"{name}: differs from HEAD — uncommitted ids: {named}",
+        )
 
 
 def parse_tasks(data, side, report):
@@ -167,6 +239,12 @@ def _ids_summary(counter):
 def check(args, report):
     workdir = Path(args.workdir).expanduser().resolve()
     repo = Path(args.repo).expanduser().resolve() if args.repo else workdir
+    # CF-476: committed mode reads Git trees on both sides, so fixture files
+    # cannot participate; that combination is a usage mistake, not drift.
+    if args.committed and args.published_dir:
+        raise UsageError(
+            "--committed measures the committed tree; it cannot be combined with --published-dir"
+        )
     # CF-326: an invocation mistake must be distinguishable from drift — an
     # explicitly named path that is not a readable directory is a usage error
     # (exit 2 with usage), never a FAIL row.
@@ -182,7 +260,19 @@ def check(args, report):
     ):
         if path is not None and not path.is_dir():
             raise UsageError(f"{flag}: not a readable directory: {path}")
-    work = read_board(workdir / BOARD, "workdir", report)
+    work_label = "committed" if args.committed else "workdir"
+
+    def label(side):
+        return work_label if side == "workdir" else side
+
+    if args.committed:
+        # CF-476: both compared sides are COMMITTED trees (HEAD vs the published
+        # ref), so a sibling lane's uncommitted row cannot turn a correct change
+        # into drift. The worktree copy is measured and named, never graded.
+        work = read_board_from_git(repo, "HEAD", work_label, report)
+        note_worktree_delta(workdir, work, report)
+    else:
+        work = read_board(workdir / BOARD, "workdir", report)
     if args.published_dir:
         published = read_board(
             Path(args.published_dir).expanduser().resolve(), "published", report
@@ -201,7 +291,7 @@ def check(args, report):
             if name in contents:
                 report.row(
                     True,
-                    f"sha256 {side} {name}",
+                    f"sha256 {label(side)} {name}",
                     hashlib.sha256(contents[name]).hexdigest(),
                 )
         available = name in work and name in published
@@ -220,7 +310,9 @@ def check(args, report):
     parsed_events = {}
     for side, contents in (("workdir", work), ("published", published)):
         if "events.jsonl" in contents:
-            parsed_events[side] = parse_events(contents["events.jsonl"], side, report)
+            parsed_events[side] = parse_events(
+                contents["events.jsonl"], label(side), report
+            )
     if len(parsed_events) == 2 and all(ok for ok, _ in parsed_events.values()):
         work_ids = parsed_events["workdir"][1]
         pub_ids = parsed_events["published"][1]
@@ -241,14 +333,14 @@ def check(args, report):
     census = {}
     for side, contents in (("workdir", work), ("published", published)):
         if "tasks.jsonl" in contents:
-            census[side] = parse_tasks(contents["tasks.jsonl"], side, report)
+            census[side] = parse_tasks(contents["tasks.jsonl"], label(side), report)
     if len(census) != 2:
         report.row(False, "board rows", "census unavailable: missing tasks.jsonl")
     elif not census["workdir"][0] or not census["published"][0]:
         # CF-326: a zero-row board gets exactly ONE verdict — never a FAIL row
         # followed by a `0 vs 0` PASS from the row-by-row census.
         empty = " and ".join(
-            side for side in ("workdir", "published") if not census[side][0]
+            label(side) for side in ("workdir", "published") if not census[side][0]
         )
         report.row(False, "board rows", f"tasks.jsonl has 0 rows on {empty}")
     else:
@@ -323,6 +415,11 @@ def main():
     command.add_argument("--ref", default="origin/main")
     command.add_argument("--repo")
     command.add_argument("--published-dir")
+    command.add_argument(
+        "--committed",
+        action="store_true",
+        help="compare HEAD's committed board against --ref, naming worktree-only deltas",
+    )
     command.add_argument("--no-head", action="store_true")
     try:
         check(parser.parse_args(), report)
