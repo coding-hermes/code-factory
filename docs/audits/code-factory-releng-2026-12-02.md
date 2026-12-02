@@ -33,7 +33,7 @@ artifact procedure, and no named version.
 | remote tags | measured | `git ls-remote --tags origin` -> 0 refs, exit 0 |
 | forge Releases | measured | `gh release list --repo coding-hermes/code-factory` -> 0 rows, exit 0 |
 | candidate | measured | `de0b9b4c08bdb10f02ab3f2459c9f4eb4aff3e07` (= origin/main at record time) |
-| hosted CI | green | run `46984852102` success; jobs `selftest` and `secrets (gitleaks)`, every step success |
+| hosted CI | green | run `46984852102` success; jobs `selftest` and `secrets`, every step success |
 | workflow publish step | absent | `.github/workflows/selftest.yml` triggers on push[main]/PR/dispatch; no publish job |
 | board rows | measured | 656 rows: 313 complete, 19 in_progress, 5 blocked, 319 pending |
 | local selftest | UNVERIFIED | refused twice by the gateway lifecycle guard (scan-budget class) |
@@ -113,6 +113,12 @@ not carried forward.
 - Secret scanning and push protection: enabled. Non-provider patterns and validity checks:
   disabled. Dependabot security updates: disabled. These are posture findings, not cut
   blockers on their own, and are named so the next pass does not re-derive them.
+- Secret-scan receipt for this candidate, with its scope recorded as a parsed command:
+  `gitleaks git --log-opts="d948c168..a33d95d8" --redact --config .gitleaks.toml` -> exit 0,
+  1830 commits scanned, ~45.44 MB, "no leaks found" (run by this pass from the isolated
+  worktree). The hosted `secrets` job scans the checked-out tree at the candidate and is green
+  in run `46984852102`; that job's scope is the tree, not a revision range, so a revision-diff
+  reading of it would be wrong.
 - Branch protection on `main`: ABSENT (HTTP 404 "Branch not protected") — carried finding; every
   push to main is unguarded at the forge level, and the only gate is the selftest workflow.
 - CF-470 (private IPv4 literal and gateway port in the published handbook appendix) is CLOSED
@@ -140,6 +146,18 @@ Open rows that gate a cut, enumerated from the board at `de0b9b4c`:
 Only the first two are release-contract blockers. The rest are open product rows that the
 readiness row's own reasoning treats as gating a cut; they are listed so the next pass does not
 inherit this sweep's subset.
+
+## Carrier history
+
+Carrier 1 `a33d95d87dbfdfbd89f2f93464a6b505a0d7da48` (this artifact plus audit event 1153, on top
+of `6119ce02`) went RED on hosted run `46989010007` with four arms. One was caused by the event
+append itself: the PRD status block still stated 1157 events while the published ref carried
+1158, so `cf099-drift` failed and took two fixture premises with it (`cf099-snapshot-green`,
+`cf099-snapshot-events-red`). The fourth, `section=34 posture docs scan-scope checker not green`,
+was this file naming the secret scanner without recording a scan scope. This carrier fixes both
+in one commit: it re-anchors the PRD census at the new event count and records the scoped scan
+command above. Durable lesson for this repo: appending a board event is a PRD census change, not
+a standalone write.
 
 ## Row refresh owed (not done in this pass)
 
