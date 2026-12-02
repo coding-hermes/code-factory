@@ -1115,3 +1115,4 @@
 {"id":1111,"timestamp":"2026-12-02T00:39:55Z","event_type":"task_completed","task_id":"CF-537","actor":"foreman","detail":"{\"status\":\"complete\",\"evidence_run_id\":\"529b1a6d\"}"}
 {"id":1112,"timestamp":"2026-12-02T00:40:08Z","event_type":"task_completed","task_id":"CF-536","actor":"foreman","detail":"{\"status\":\"complete\",\"evidence_run_id\":\"916bc8c9\"}"}
 {"id":1113,"timestamp":"2026-12-02T00:41:04Z","event_type":"task_completed","task_id":"CF-530","actor":"foreman","detail":"{\"status\":\"complete\",\"evidence_run_id\":\"7875a63e\"}"}
+{"id":1114,"timestamp":"2026-12-02T01:53:25Z","event_type":"task_updated","task_id":"CF-264","actor":"foreman","detail":"{\"title\":\"Docs vs crier-connect verdicts: premise superseded by CF-214's host-route CONNECTED — verify docs name the three verdicts (CONNECTED on host-route 200; UNVERIFIED exit 3; NOT CONNECTED on FAIL rows) with no contradiction left\"}"}
