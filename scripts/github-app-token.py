@@ -618,7 +618,12 @@ def cmd_out(args):
         return 1
 
     token = payload["token"]
-    write_private(out, token + "\n")
+    try:
+        write_private(out, token + "\n")
+    except OSError as exc:
+        fail("token", "cannot write %s (%s)" % (out, exc))
+        say("GITHUB APP TOKEN: FAIL (1) — nothing written")
+        return 1
     ok(
         "token",
         "written to %s, mode %s, expires %s"
@@ -750,15 +755,15 @@ def main(argv):
 
     # Back-compat flags: --check / --out keep the documented one-flag spelling.
     argv = list(argv)
-    if argv and argv[0].startswith("-"):
-        if "--out" in argv or "--if-older" in argv:
-            argv = ["token"] + argv
-        elif "--manifest" in argv:
-            argv = ["manifest"] + argv
+    if argv and argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+        if "--manifest" in argv:
+            argv = ["manifest"] + [a for a in argv if a != "--manifest"]
         elif "--jwt" in argv:
             argv = ["jwt"] + [a for a in argv if a != "--jwt"]
+        elif "--out" in argv or "--if-older" in argv:
+            argv = ["token"] + argv
         else:
-            argv = ["check"] + argv
+            argv = ["check"] + [a for a in argv if a != "--check"]
 
     args = parser.parse_args(argv)
     if not args.cmd:

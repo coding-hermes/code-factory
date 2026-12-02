@@ -574,6 +574,69 @@ fi
 rm -rf "$gar"
 # END github-app-refresh-gate
 
+# BEGIN github-app-mint-cli-gate (CF-325)
+# Run the real CLI parser and commands with only the key and remote API stubbed.
+# The log records the actual API reads; neither fixture nor control uses the network.
+say "  section github-app mint CLI (CF-325)"
+gac=$(mktemp -d)
+cp "$HERE/scripts/github-app-token.py" "$gac/minter.py"
+printf 'GITHUB_APP_ID=1\nGITHUB_APP_INSTALLATION_ID=1\nGITHUB_APP_PRIVATE_KEY_FILE=fixture\n' > "$gac/app.env"
+printf 'young token\n' > "$gac/token"
+cat > "$gac/driver.py" <<'PY'
+import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location('minter', sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+m.check_key_file = lambda vals: (None, (65537,))
+m.mint = lambda vals, key, base: (201, {'token': 'fixture', 'permissions': {'contents': 'write', 'pull_requests': 'write', 'metadata': 'read'}}, None)
+def api(method, url, token=None):
+    with open(os.environ['GAC_LOG'], 'a', encoding='utf-8') as f:
+        f.write(method + ' ' + url + '\n')
+    if '/installation/repositories' in url:
+        return 200, {'repositories': [{'full_name': 'owner/repo'}]}
+    if '/repos/owner/repo' in url:
+        return 200, {}
+    raise AssertionError('unexpected network call: ' + url)
+m.api = api
+sys.exit(m.main(sys.argv[2:]))
+PY
+gac_run() { GAC_LOG="$gac/reads" python3 "$gac/driver.py" "$gac/minter.py" "$@"; }
+gac_check() {
+  : > "$gac/reads"
+  gac_out=$(gac_run --check --env-file "$gac/app.env" --repo owner/repo 2>&1); gac_rc=$?
+  [ "$gac_rc" = 0 ] && printf '%s\n' "$gac_out" | grep -Fq 'GITHUB APP: PASS — every piece measured, a fresh token reads owner/repo -> 200' && \
+    grep -Fxq 'GET https://api.github.com/repos/owner/repo' "$gac/reads" && \
+    grep -Fxq 'GET https://api.github.com/installation/repositories?per_page=100' "$gac/reads"
+}
+if gac_check; then say '  PASS  github-app 1 --check parses and reads the named repository and installation';
+else say "  FAIL  github-app 1 --check/read (exit $gac_rc): $gac_out"; selftest_fail; fi
+gac_out=$(gac_run --manifest --name fixture-app 2>&1); gac_rc=$?
+if [ "$gac_rc" = 0 ] && printf '%s\n' "$gac_out" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["name"] == "fixture-app" and x["default_permissions"]["contents"] == "write"'; then
+  say '  PASS  github-app 2 --manifest parses and emits the requested manifest'
+else say "  FAIL  github-app 2 --manifest (exit $gac_rc): $gac_out"; selftest_fail; fi
+gac_out=$(gac_run --out "$gac/token" --if-older junk --env-file "$gac/app.env" 2>&1); gac_rc=$?
+if [ "$gac_rc" = 2 ] && printf '%s\n' "$gac_out" | grep -Fq 'invalid int value' && ! printf '%s\n' "$gac_out" | grep -Fq 'SKIP'; then
+  say '  PASS  github-app 3 --if-older rejects junk before a young file can skip'
+else say "  FAIL  github-app 3 invalid --if-older (exit $gac_rc): $gac_out"; selftest_fail; fi
+# A regular file as parent fails regardless of whether the test runs as root.
+printf 'block' > "$gac/block"
+gac_out=$(gac_run --out "$gac/block/token" --env-file "$gac/app.env" 2>&1); gac_rc=$?
+if [ "$gac_rc" = 1 ] && printf '%s\n' "$gac_out" | grep -Fq 'FAIL  token' && ! printf '%s\n' "$gac_out" | grep -Fq 'Traceback'; then
+  say '  PASS  github-app 4 unwritable destination gives a FAIL row without traceback'
+else say "  FAIL  github-app 4 destination (exit $gac_rc): $gac_out"; selftest_fail; fi
+# Reinstate the original compatibility defect in a disposable copy: same assertion must fail.
+python3 - "$gac/minter.py" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+s = s.replace('argv = ["check"] + [a for a in argv if a != "--check"]', 'argv = ["check"] + argv')
+open(p, 'w', encoding='utf-8').write(s)
+PY
+if gac_check; then say '  FAIL  github-app 5 red control passed with --check shim defect reinstated'; selftest_fail
+else say "  PASS  github-app 5 red control -> FAIL --check assertion (exit $gac_rc): $gac_out"; fi
+rm -rf "$gac"
+# END github-app-mint-cli-gate
+
 # BEGIN board-arm
 # CF-088: share the actual gate with fixtures, without requiring boardctl.
 board_arm() {
