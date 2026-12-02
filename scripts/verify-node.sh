@@ -209,7 +209,16 @@ elif [ -n "$T_HOST" ]; then
   url="http://$T_HOST:$T_PORT/api/status"
   # curl writes 000 itself on failure; appending `|| echo 000` produced "000000", which matched no
   # case and fell through to a FAIL that named a code no HTTP server can return.
+  # CF-271: the status body is staged on a per-run scratch file and removed on EVERY exit. The
+  # `rm -f` below covers the normal path; the traps cover an early exit or a signal, because a
+  # body left behind by a run that died is exactly the stale file the next run must not grade
+  # `auth_gate` from. Before CF-271 this was one host-global path, so a body a PREVIOUS run wrote
+  # could certify a node that never sent one, and two concurrent verifies on one host graded each
+  # other's body (docs/audits/code-factory-perf-2026-11-03-concurrency.md §17: 7/12 wrong verdicts).
   status_body=$(mktemp)
+  cf271_status_cleanup() { [ -z "${status_body:-}" ] || rm -f -- "$status_body"; }
+  trap cf271_status_cleanup EXIT
+  trap 'exit 143' INT TERM HUP
   code=$(curl -s -o "$status_body" -w '%{http_code}' --max-time 8 "$url" 2>/dev/null); code=${code:-000}
   case "$code" in
     200)

@@ -9706,6 +9706,172 @@ else
   printf '%s\n' "$cf260_red" | grep -E '^  (PASS|FAIL)  server' | sed 's/^/    | /'
 fi
 rm -rf "$cf260"
+# CF-271 — the gateway status body was staged at the FIXED path /tmp/node-status.json and grepped
+# from there, so (a) a body a PREVIOUS run wrote could satisfy the auth gate for a node that never
+# sent one, and (b) two concurrent verifies on one control host graded each other's body
+# (docs/audits/code-factory-perf-2026-11-03-concurrency.md §17: 7 of 12 arms read a peer's body and
+# certified a gate they never measured). The remedy that audit names is the one under test here:
+# bind the body per invocation — `status_body=$(mktemp)`, curl -o "$status_body", grep that file,
+# remove it on exit. These arms drive the REAL verifier over one stub transport (bunker) and one
+# stub curl that RECORDS the -o path it is handed; that record is how "per-run" and "removed after
+# use" are measured instead of grepped, and the pre-fix control is the immutable source at
+# 4207f68b^ (its only relevant difference is the fixed path), so the arm can go red. Unnumbered on
+# purpose: the CF-198 census counts numbered sections and this is a gate pin, not a numbered row.
+say "M4 gate arm: verify-node auth body is per-run mktemp, stale-proof, collision-proof (CF-271)"
+cf271=$(mktemp -d)
+mkdir -p "$cf271/bin" "$cf271/tree" "$cf271/home" "$cf271/tmp" "$cf271/stale" "$cf271/legacy"
+cp -r "$HERE/scripts" "$cf271/tree/scripts"
+rm -rf "$cf271/tree/scripts/__pycache__"
+cp -r "$cf271/tree/scripts" "$cf271/legacy/scripts"
+# The pre-fix control. Its /tmp path is RELOCATED into the fixture and never written at the real
+# /tmp: a host-global path is the whole defect under test, so reproducing it at the real one is the
+# collision. Nothing else in the file differs from that revision.
+git -C "$HERE" show 4207f68b^:scripts/verify-node.sh > "$cf271/legacy/prefix.sh"
+cf271_prefix_rc=$?
+sed "s#/tmp/node-status.json#$cf271/stale/node-status.json#g" "$cf271/legacy/prefix.sh" \
+  > "$cf271/legacy/scripts/verify-node.sh"
+cat > "$cf271/bin/bunker" <<'EOF'
+#!/usr/bin/env bash
+# CF-271 fixture transport: the node is alive and reports an address (the pre-fix verifier resolves
+# its probe host through `hostname -I`); every other remote read answers nothing, so no leg but the
+# gateway status body can move an arm below.
+case "$*" in
+  *'hostname -I'*) printf '127.0.0.1\n' ;;
+  *ALIVE*)         printf 'ALIVE fixture-node\n' ;;
+esac
+exit 0
+EOF
+cat > "$cf271/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+# CF-271 fixture curl. It RECORDS the -o path the verifier hands it — is that path per-run or
+# shared? — answers /api/system/stats 401, and answers the status read 200 after writing the body
+# THIS invocation was assigned. CF271_WRITE=0 models a 200 whose body never landed (a truncated
+# response): then only a file some previous run left behind could satisfy the auth gate.
+# CF271_DELAY / CF271_HOLD widen the write->read window so a peer run can land inside it.
+o=""; u=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) o="$2"; shift 2 ;;
+    -*) shift ;;
+    *) u="$1"; shift ;;
+  esac
+done
+case "$u" in
+  */api/system/stats) printf '401'; exit 0 ;;
+esac
+[ -n "${CF271_LOG:-}" ] && [ -n "$o" ] && printf '%s\n' "$o" >> "$CF271_LOG"
+sleep "${CF271_DELAY:-0}"
+if [ "${CF271_WRITE:-1}" = 1 ] && [ -n "$o" ] && [ "$o" != /dev/null ]; then
+  printf '%s' "${CF271_BODY:-}" > "$o"
+fi
+sleep "${CF271_HOLD:-0}"
+printf '200'
+EOF
+chmod +x "$cf271/bin/bunker" "$cf271/bin/curl"
+# The fixed verifier takes a NAMED transport; the pre-fix one predates --transport and resolves the
+# node's own address (the stub answers 127.0.0.1), so it is invoked without the flags.
+cf271_run() {  # cf271_run <scripts-tree> <curl-log>
+  env PATH="$cf271/bin:$PATH" HOME="$cf271/home" TMPDIR="$cf271/tmp" CF271_LOG="$2" \
+    /bin/bash "$1/scripts/verify-node.sh" --agent cf-fixture --server fixture \
+    --transport published-port --transport-address 127.0.0.1:10800 2>&1
+}
+cf271_run_legacy() {  # cf271_run_legacy <scripts-tree> <curl-log> — pre-fix argv, no --transport
+  env PATH="$cf271/bin:$PATH" HOME="$cf271/home" TMPDIR="$cf271/tmp" CF271_LOG="$2" \
+    /bin/bash "$1/scripts/verify-node.sh" --agent cf-fixture --server fixture 2>&1
+}
+
+# Arm 1 — the gate arm the row names, plus the staging/removal shape it rests on.
+cf271_src="$HERE/scripts/verify-node.sh"
+cf271_mkt=$(grep -c 'mktemp' "$cf271_src"); cf271_mkt_rc=$?
+if [ "$cf271_mkt_rc" -eq 0 ] && [ "$cf271_mkt" = 6 ] \
+  && ! grep -q 'node-status' "$cf271_src" \
+  && grep -q 'status_body=$(mktemp)' "$cf271_src" \
+  && grep -q 'rm -f -- "$status_body"' "$cf271_src" \
+  && grep -q 'trap cf271_status_cleanup EXIT' "$cf271_src"; then
+  say "  PASS  CF-271 gate arm: grep -c mktemp -> $cf271_mkt (exit $cf271_mkt_rc); the status body is staged on mktemp, removed after use AND by an EXIT trap, and no fixed /tmp status path (node-status) remains"
+else
+  say "  FAIL  CF-271 gate arm: grep -c mktemp -> $cf271_mkt (exit $cf271_mkt_rc); mktemp staging, removal or trap shape missing, or a fixed status path returned"
+  selftest_fail
+fi
+
+# Arm 2 — a pre-seeded stale body cannot satisfy the gate. The status read returns 200 and the
+# fixture writes NOTHING, exactly the shape §17 measured: pre-fix read the leftover file and
+# certified a node that sent no body; the per-run body is empty here, so the leg must refuse.
+printf '%s' '{"status":"ok","auth_required":true,"node":"previous-run"}' > "$cf271/stale/node-status.json"
+cf271_stale_sha=$(sha256sum "$cf271/stale/node-status.json" | cut -d' ' -f1)
+out=$(CF271_BODY= CF271_WRITE=0 CF271_DELAY=0 CF271_HOLD=0 cf271_run "$cf271/tree" "$cf271/stale-fixed.log"); rc=$?
+cf271_body=$(head -1 "$cf271/stale-fixed.log")
+cf271_per_run=0
+case "$cf271_body" in "$cf271/tmp/"*) cf271_per_run=1 ;; esac
+if printf '%s\n' "$out" | grep -q '^  FAIL  auth_gate — ' \
+  && [ "$cf271_per_run" -eq 1 ] \
+  && [ "$cf271_body" != "$cf271/stale/node-status.json" ] \
+  && [ ! -e "$cf271_body" ] \
+  && [ "$(sha256sum "$cf271/stale/node-status.json" | cut -d' ' -f1)" = "$cf271_stale_sha" ]; then
+  say "  PASS  CF-271 a 200 whose body never landed -> auth_gate FAIL; the body was read from $(basename "$cf271_body") (per-run mktemp under the run's TMPDIR, removed after use) and the pre-seeded stale body was neither read nor touched"
+else
+  say "  FAIL  CF-271 a pre-seeded stale body still had a say (rc $rc, staged '${cf271_body:-nothing}', per_run=$cf271_per_run, stale intact $([ -e "$cf271/stale/node-status.json" ] && echo yes || echo NO))"
+  selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+# Arm 2 control — the same fixture against the revision this row was raised on must PASS on the
+# stale body, so arm 2 is not a green that cannot go red.
+if [ "$cf271_prefix_rc" -eq 0 ]; then
+  out=$(CF271_BODY= CF271_WRITE=0 CF271_DELAY=0 CF271_HOLD=0 cf271_run_legacy "$cf271/legacy" "$cf271/stale-prefix.log"); rc=$?
+  cf271_body=$(head -1 "$cf271/stale-prefix.log")
+  if printf '%s\n' "$out" | grep -q '^  PASS  auth_gate — ' \
+    && [ "$cf271_body" = "$cf271/stale/node-status.json" ]; then
+    say "  PASS  CF-271 pre-fix 4207f68b^ grades the pre-seeded stale body -> PASS auth_gate on a run that fetched nothing (fixture detects CF-271)"
+  else
+    say "  FAIL  CF-271 the pre-fix control did not reproduce the stale-body pass (rc $rc, read '${cf271_body:-nothing}')"
+    selftest_fail
+    printf '%s\n' "$out" | sed 's/^/    | /'
+  fi
+else
+  say "  FAIL  pre-fix source unavailable (git show 4207f68b^:scripts/verify-node.sh)"
+  selftest_fail
+fi
+
+# Arm 3 — two runs in parallel cannot collide. Both write their OWN body and hold the read open
+# while the peer lands inside that window; each verdict must follow its own body (A PASS on
+# auth_required:true, B FAIL on auth_required:false) and each must have read a DISTINCT path.
+CF271_BODY='{"status":"ok","auth_required":true}'  CF271_WRITE=1 CF271_DELAY=0   CF271_HOLD=1.2 \
+  cf271_run "$cf271/tree" "$cf271/conc-a.log" > "$cf271/conc-a.out" 2>&1 &
+cf271_a=$!
+CF271_BODY='{"status":"ok","auth_required":false}' CF271_WRITE=1 CF271_DELAY=0.4 CF271_HOLD=1.2 \
+  cf271_run "$cf271/tree" "$cf271/conc-b.log" > "$cf271/conc-b.out" 2>&1 &
+cf271_b=$!
+wait "$cf271_a"; cf271_arc=$?
+wait "$cf271_b"; cf271_brc=$?
+cf271_apath=$(head -1 "$cf271/conc-a.log"); cf271_bpath=$(head -1 "$cf271/conc-b.log")
+if grep -q '^  PASS  auth_gate — ' "$cf271/conc-a.out" \
+  && grep -q '^  FAIL  auth_gate — ' "$cf271/conc-b.out" \
+  && [ -n "$cf271_apath" ] && [ "$cf271_apath" != "$cf271_bpath" ]; then
+  say "  PASS  CF-271 two concurrent runs: A (auth_required:true) PASS and B (auth_required:false) FAIL, each graded from its own body ($(basename "$cf271_apath") / $(basename "$cf271_bpath"))"
+else
+  say "  FAIL  CF-271 concurrent runs collided or graded the wrong body (A: $([ -n "$cf271_apath" ] && basename "$cf271_apath" || echo no-path) rc $cf271_arc, B: $([ -n "$cf271_bpath" ] && basename "$cf271_bpath" || echo no-path) rc $cf271_brc)"
+  selftest_fail
+  printf '%s\n' "$(grep 'auth_gate' "$cf271/conc-a.out")" | sed 's/^/    a| /'
+  printf '%s\n' "$(grep 'auth_gate' "$cf271/conc-b.out")" | sed 's/^/    b| /'
+fi
+# Arm 3 control — the same pair against the pre-fix shared path. Both write one file, so at least
+# one run grades a body it never fetched; that mismatch is the collision this row closes.
+CF271_BODY='{"status":"ok","auth_required":true}'  CF271_WRITE=1 CF271_DELAY=0   CF271_HOLD=1.2 \
+  cf271_run_legacy "$cf271/legacy" "$cf271/conc-legacy-a.log" > "$cf271/conc-legacy-a.out" 2>&1 &
+cf271_a=$!
+CF271_BODY='{"status":"ok","auth_required":false}' CF271_WRITE=1 CF271_DELAY=0.4 CF271_HOLD=1.2 \
+  cf271_run_legacy "$cf271/legacy" "$cf271/conc-legacy-b.log" > "$cf271/conc-legacy-b.out" 2>&1 &
+cf271_b=$!
+wait "$cf271_a"; cf271_arc=$?
+wait "$cf271_b"; cf271_brc=$?
+if grep -q '^  PASS  auth_gate — ' "$cf271/conc-legacy-a.out" \
+  && grep -q '^  FAIL  auth_gate — ' "$cf271/conc-legacy-b.out"; then
+  say "  FAIL  CF-271 the pre-fix control did not collide — the fixture cannot discriminate"
+  selftest_fail
+else
+  say "  PASS  CF-271 pre-fix control: both runs share $(basename "$cf271/stale/node-status.json") and at least one graded a body it never fetched (A rc $cf271_arc, B rc $cf271_brc) — the collision this row closes"
+fi
+rm -rf "$cf271"
 
 say ""
 [ "$fails" -eq 0 ] && finish 0 || finish 1
