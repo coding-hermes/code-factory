@@ -9615,6 +9615,46 @@ else
 fi
 rm -rf "$cf544"
 
+# CF-296: the seed-drift node-side JSON guard must run the INTENDED program with the record path as
+# argv[1]. The old shape `python3 - "$REC" -c '<code>'` read the PROGRAM from stdin ('-') and left
+# '<code>' in argv, so an empty stdin was a valid empty program and every record — a truncated one
+# included — was called parseable; node_seed.py check then died on it and cost the operator the real
+# cause. This arm EXTRACTS the invocation the template actually ships (a silent re-order fails the
+# extraction), runs it against a good and a truncated record, and re-runs the old order as a red
+# control. Unnumbered on purpose: the CF-198 census counts numbered sections; this is a gate arm.
+say "M13 arm: seed-drift record guard runs the intended program (CF-296)"
+cf296=$(mktemp -d)
+cf296_prog=$(python3 - "$HERE/scripts/node_seed_drift.py" <<'PYCF296'
+import re, sys
+src = open(sys.argv[1]).read()
+m = re.search(r"python3 -c '([^']+)' \"\$REC\"", src)
+sys.stdout.write(m.group(1) if m else "")
+PYCF296
+)
+if [ -z "$cf296_prog" ]; then
+  say "  FAIL  could not extract the record-guard invocation from scripts/node_seed_drift.py (CF-296)"; selftest_fail
+else
+  printf '{"files":[{"path":"a","sha256":"x"}]}\n' > "$cf296/good.json"
+  printf '{"files":[{"pa' > "$cf296/trunc.json"
+  python3 -c "$cf296_prog" "$cf296/good.json" >/dev/null 2>&1 && cf296_good=0 || cf296_good=$?
+  python3 -c "$cf296_prog" "$cf296/trunc.json" >/dev/null 2>&1 && cf296_bad=0 || cf296_bad=$?
+  if [ "$cf296_good" -eq 0 ] && [ "$cf296_bad" -ne 0 ]; then
+    say "  PASS  extracted invocation parses a good record (rc 0) and refuses a truncated one (rc $cf296_bad)"
+  else
+    say "  FAIL  extracted invocation: good rc=$cf296_good (want 0), truncated rc=$cf296_bad (want non-zero) — CF-296"
+    selftest_fail
+  fi
+  # Red control: the OLD order hands the record to argv and reads the program from stdin. With an
+  # empty stdin it exits 0 against the truncated record — the exact false green CF-296 filed.
+  python3 - "$cf296/trunc.json" -c "$cf296_prog" </dev/null >/dev/null 2>&1 && cf296_red=0 || cf296_red=$?
+  if [ "$cf296_red" -eq 0 ]; then
+    say "  PASS  old order (record before program, empty stdin) accepts the truncated record — the arm detects CF-296"
+  else
+    say "  FAIL  old order rejected the truncated record (rc $cf296_red) — the red control can no longer detect CF-296"; selftest_fail
+  fi
+fi
+rm -rf "$cf296"
+
 # CF-260: the `server` row of bunker-provision.sh must match the requested name as a WHOLE
 # TOKEN. The substring grep certified `probe-1` reachable against a client that listed only
 # `probe-11` — any shorter name sat inside some longer one. The fixture below feeds the REAL
