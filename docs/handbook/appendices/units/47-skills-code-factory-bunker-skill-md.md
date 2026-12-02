@@ -46,7 +46,9 @@ and the connect ladder vocabulary already carry.
 
 - Nothing directly — the skill is prose. The lines an operator following it sees are the
   scripts': `CONNECTED` only on a route 200 (`skills/code-factory-bunker/SKILL.md:24-25`),
-  `UNVERIFIED` (exit 3) on an unsigned answer, and the provisioner's refusal naming the
+  `UNVERIFIED` (exit 3) on an unsigned answer — designed behavior, currently DEAD CODE
+  pending CF-560 (every non-200 inbox increments `FAILED` and returns NOT CONNECTED first;
+  judge run 551a55c8 measured it) — and the provisioner's refusal naming the
   exact agent and server on a `--destroy` without `--yes` (`:26-28`).
 
 ## 6. Failure modes

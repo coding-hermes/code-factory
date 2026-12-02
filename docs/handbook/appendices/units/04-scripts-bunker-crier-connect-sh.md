@@ -167,10 +167,10 @@ Historical format examples (not re-run for this revision; values are source-deri
   [scripts/bunker-crier-connect.sh:84].
 - `CRIER: CONNECTED — a1 at http://127.0.0.1:18767 (inbox route returned 200)` — evidentiary for
   the host route; it does not certify the node key [scripts/bunker-crier-connect.sh:103-105].
-- `CRIER: UNVERIFIED — a1 at http://127.0.0.1:18767: signed read succeeded but the required inbox route was not 200` — evidentiary for the signed-only case [scripts/bunker-crier-connect.sh:105-109].
+- `CRIER: UNVERIFIED — a1 at http://127.0.0.1:18767: signed read succeeded but the required inbox route was not 200` — evidentiary for the signed-only case [scripts/bunker-crier-connect.sh:105-109]. REACHABILITY (2026-12-02, CF-560): this arm and the unsigned variant below are currently DEAD CODE — CF-214's enforce-inbox path increments `FAILED` on every non-200 inbox, so `:74` returns NOT CONNECTED before either UNVERIFIED arm can run; judge run 551a55c8 measured 401/403 → `CRIER: NOT CONNECTED (1)` and no fixture reaching exit 3. CF-560 tracks restoring or removing the arms.
 - `CRIER: UNVERIFIED — a1 at http://127.0.0.1:18767: the bus answered an UNSIGNED read, so this node's key and` — evidentiary, followed by the two indented remedy lines
   `        bearer were not exercised. Install ~/.node/agent.key and ~/.node/auth/crier.token`
-  and `        and stage the bus worker, then re-run --check.`
+  and `        and stage the bus worker, then re-run --check.` (Same CF-560 reachability caveat: currently unreachable.)
   [scripts/bunker-crier-connect.sh:110-114].
 - `CRIER: NOT CONNECTED (1)` / `CRIER: NOT CONNECTED (2)` — evidentiary; the number is `$FAILED`
   [scripts/bunker-crier-connect.sh:63] [scripts/bunker-crier-connect.sh:95].

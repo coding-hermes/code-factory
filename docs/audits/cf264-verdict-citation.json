@@ -1,7 +1,7 @@
 {
-  "audit": "CF-264 verification-only close: docs vs crier-connect verdicts after the CF-214 host-route re-scope",
-  "measured_at_commit": "b5a970eed9b246879c1ab49b4237d835bf6f1a53",
-  "origin_main": "b5a970eed9b246879c1ab49b4237d835bf6f1a53",
+  "audit": "CF-264 verification close: docs vs crier-connect verdicts after the CF-214 host-route re-scope",
+  "measured_at_commit": "9d5ac45c (parent of the graded tip; this artifact lands in the graded commit)",
+  "judge_run": "551a55c8 (2026-12-02, tier-1 PASS, pass_class=judged) — items 2 and 4 named two citation defects and one real code defect; this revision fixes the citations and files the code defect as CF-560",
   "re_scope_ref": "8472e978 (board re-scope; original premise 7f9ca123-era, superseded by 384a842a)",
   "docs_quotes": [
     {"file": "docs/OPERATIONS.md", "line": 50, "quote": "an unsigned `200` yields `CRIER: CONNECTED` because the host route answered 200; `403`, `404` and `000` remain distinct `FAIL` rows. When a `bunker` client is available, the optional node-side signed probe is a separate `PASS  signed_read` row; without it, no signed read is claimed"},
@@ -9,19 +9,21 @@
     {"file": "docs/ACCEPTANCE-PLAN.md", "line": 208, "quote": "`scripts/bunker-crier-connect.sh` reports CONNECTED only on a 200 inbox"}
   ],
   "script_arms": [
-    {"verdict": "CONNECTED", "file": "scripts/bunker-crier-connect.sh", "lines": "100-104", "evidence": "if [ \"$FAILED\" -ne 0 ]; then say \"CRIER: NOT CONNECTED ($FAILED)\"; elif [ \"${INBOX_200:-0}\" -eq 1 ]; then say \"CRIER: CONNECTED — $AGENT at $URL (inbox route returned 200)\""},
-    {"verdict": "UNVERIFIED exit 3", "file": "scripts/bunker-crier-connect.sh", "lines": "105-114", "evidence": "elif [ SIGNED_READ = 1 ] then say \"CRIER: UNVERIFIED — ... signed read succeeded but the required inbox route was not 200\" return 3; else say \"CRIER: UNVERIFIED — ... UNSIGNED read ...\" return 3"},
-    {"verdict": "NOT CONNECTED", "file": "scripts/bunker-crier-connect.sh", "lines": "96-99 and 115-116", "evidence": "if [ FAILED -ne 0 ]; then say \"CRIER: NOT CONNECTED ($FAILED)\"; fi; [ \"$FAILED\" -eq 0 ]"},
-    {"verdict": "distinct FAIL rows", "file": "scripts/bunker-crier-connect.sh", "lines": "52-56", "evidence": "200) ok inbox ...; 401) bad inbox ... 401 (authentication or agent signature refused); 403) bad ... 403 (owner mismatch or guard refused); 404) bad ... 404 (agent is genuinely not registered); 000) bad ... 000 (no answer ...)"}
+    {"verdict": "CONNECTED", "file": "scripts/bunker-crier-connect.sh", "lines": "101-104", "evidence": "if [ \"$FAILED\" -ne 0 ]; then say \"CRIER: NOT CONNECTED ($FAILED)\"; elif [ \"${INBOX_200:-0}\" -eq 1 ]; then say \"CRIER: CONNECTED — $AGENT at $URL (inbox route returned 200)\" — reachable exactly when no bad() row fired and the host inbox route answered 200"},
+    {"verdict": "NOT CONNECTED (reachable)", "file": "scripts/bunker-crier-connect.sh", "lines": "74-78", "evidence": "if [ \"${FAILED:-0}\" -gt 0 ]; then say \"\"; say \"CRIER: NOT CONNECTED (${FAILED})\"; return 1 — every inbox non-200 (401/403/404/000/* at :52-57), a failed signed_read (:70) and every identity failure (:87-95) call bad(), which increments FAILED, so this early return is the NOT CONNECTED path that actually runs"},
+    {"verdict": "NOT CONNECTED (dead second gate)", "file": "scripts/bunker-crier-connect.sh", "lines": "101-102", "evidence": "if [ \"$FAILED\" -ne 0 ]; then say \"CRIER: NOT CONNECTED ($FAILED)\" — unreachable: control only gets here when the :74 gate already returned 1 on FAILED>0"},
+    {"verdict": "UNVERIFIED (DEAD CODE — CF-560)", "file": "scripts/bunker-crier-connect.sh", "lines": "105-109 and 110-114", "evidence": "elif SIGNED_READ=1 → say UNVERIFIED, return 3; else → say UNVERIFIED (unsigned), return 3 — both unreachable: they require FAILED==0 at :101, but FAILED==0 implies INBOX_200==1 (the only setter of INBOX_200 is the 200 case at :52, and every non-200 increments FAILED), so :104 says CONNECTED first. Judge run 551a55c8 measured it with a fixture curl + fixture bunker: inbox 401 → 'CRIER: NOT CONNECTED (1)' EXIT=1; 403 → NOT CONNECTED; an unsigned 200 → CONNECTED. No fixture reaches return 3"},
+    {"verdict": "signed_read diagnostic row", "file": "scripts/bunker-crier-connect.sh", "lines": "62-72", "evidence": "if bunker client and SERVER set → via_node=$(timeout 45 bunker exec --server ... 'node-bus-worker.py --check | grep -E \"PASS  inbox|FAIL  inbox\"'); case PASS  inbox → ok \"signed_read\" ... SIGNED_READ=1; *) bad \"signed_read\" — this is the separate diagnostic row docs/OPERATIONS.md:50 describes, never the CONNECTED condition"},
+    {"verdict": "distinct FAIL rows", "file": "scripts/bunker-crier-connect.sh", "lines": "52-57", "evidence": "200) ok inbox ...; 401) bad inbox ... 401 (authentication or agent signature refused); 403) bad ... 403 (owner mismatch or guard refused); 404) bad ... 404 (agent is genuinely not registered); 000) bad ... 000 (no answer: refused, unresolvable or timed out); *) bad ... $code — the four codes are named distinctly, plus an explicit fallback"}
+  ],
+  "reachability_finding": "The two UNVERIFIED arms (:105-109, :110-114) and the second NOT CONNECTED gate (:101-102) are dead code under CF-214's enforce-inbox semantics: INBOX_200==1 is set only by the 200 case, and every other inbox answer increments FAILED, which returns NOT CONNECTED at :77 before the verdict block. Filed as CF-560 (pending) with run 551a55c8 as RED evidence. Until CF-560 lands, handbook sentences that present UNVERIFIED (exit 3) as a shipped crier verdict describe designed-but-unreachable behavior; they carry a CF-560 caveat as of the graded tip.",
+  "docs_caveat_edits": [
+    {"file": "docs/handbook/appendices/units/04-scripts-bunker-crier-connect-sh.md", "lines": "170-171", "edit": "CF-560 caveat added beside the two UNVERIFIED verdict lines"},
+    {"file": "docs/handbook/appendices/units/47-skills-code-factory-bunker-skill-md.md", "line": 49, "edit": "CF-560 caveat added beside the UNVERIFIED (exit 3) sentence"}
   ],
   "no_contradiction_grep": {
     "command": "grep -rn CONNECTED docs/",
-    "hits": [
-      "docs/OPERATIONS.md:50 (host-route conditional, signed read separate diagnostic row)",
-      "docs/OPERATIONS.md:232 (CONNECTED only on 200)",
-      "docs/ACCEPTANCE-PLAN.md:208 (CONNECTED only on a 200 inbox)",
-      "scripts/bunker-crier-connect.sh:14-15 and :100 (:comment, verdict)"
-    ],
+    "hits_summary": "42 hits in 7 files; every CONNECTED sentence is conditioned on the host-route 200 with the signed read as a separate diagnostic row; the only UNVERIFIED-as-shipped claims are the two handbook sentences now carrying CF-560 caveats",
     "docs_hits_with_sentence_contradicting_script": 0
   },
   "fixture_reference": "CF-300 wave worker (cf-300-wave1 @664e89a3) adds unset-HOME / FAILED-init / missing-bunker-client fixtures for this script; merged separately under that row."
