@@ -253,8 +253,10 @@ never a skip. `aider` and `goose` used to be outside the battery's census becaus
 file; both now ship one, so the battery names them and each prints rows: a missing binary is a named
 `FAIL` in the `check` leg, and their `smoke` columns stay unmeasured (there is no measured
 non-interactive surface to probe for either), which the battery prints as a `SKIP` that says so.
-`tests/selftest.sh` §45 keeps the battery itself able to fail, and §60 holds these two adapters to
-the refusal side.
+`tests/selftest.sh` section 45 ("the harness conformance battery can go red") tests the battery
+against fixture adapters, including a missing adapter and an empty PASS value; section 44 instead
+tests the receiving side of the §5 variable contract. Section 60 holds the aider and goose adapters
+to the refusal side.
 
 Codex certifies only `$HOME/.local/codex/<pin>/bin/codex`; the same host-provided-versus-owned
 rule as hermes applies, and `--apply` refuses by name on any arch whose artefact digest it has
