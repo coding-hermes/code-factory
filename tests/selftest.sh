@@ -9872,6 +9872,83 @@ else
   say "  PASS  CF-271 pre-fix control: both runs share $(basename "$cf271/stale/node-status.json") and at least one graded a body it never fetched (A rc $cf271_arc, B rc $cf271_brc) — the collision this row closes"
 fi
 rm -rf "$cf271"
+# --- CF-293: a C-locale status line must not fail a write that already landed ----------------
+# Under a non-UTF-8 stdout the PASS row's em dash raised UnicodeEncodeError AFTER os.replace:
+# rc 1 over a merged manifest, which the caller reports as a refused merge. The primary arm
+# forces the non-UTF-8 interpreter state the row names (LC_ALL=C alone is coerced to UTF-8 by
+# Python's PEP 538/540 startup on this host), then reads the keys BACK from the file. The red
+# arms point the same fixture at the pre-fix source and at a copy with every explicit encoding
+# removed, so the arm discriminates instead of asserting a shape both revisions print.
+say "node identity: a C-locale status line cannot fail a completed merge (CF-293)"
+cf293=$(mktemp -d)
+printf '{"node_id":"old","project":"demo","harness":{"name":"fixture","port":8767}}\n' > "$cf293/node.json"
+cf293_out=$(env LC_ALL=C PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 python3 "$HERE/scripts/node_identity.py" "$cf293/node.json" \
+  node_id=cf293 'duckbrain.namespaces[]=code-factory,coder' bus.base=http://127.0.0.1:8767 2>&1); cf293_rc=$?
+if [ "$cf293_rc" -eq 0 ] \
+  && printf '%s\n' "$cf293_out" | grep -Fq "PASS  identity — merged node_id, duckbrain.namespaces[], bus.base into $cf293/node.json" \
+  && [ "$(stat -c '%a' "$cf293/node.json")" = 600 ] \
+  && python3 -B - "$cf293/node.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    d = json.load(fh)
+assert d["node_id"] == "cf293", d.get("node_id")
+assert d["project"] == "demo", d.get("project")
+assert d["harness"] == {"name": "fixture", "port": 8767}, d.get("harness")
+assert d["duckbrain"]["namespaces"] == ["code-factory", "coder"], d.get("duckbrain")
+assert d["bus"]["base"] == "http://127.0.0.1:8767", d.get("bus")
+PY
+then
+  say "  PASS  CF-293: non-UTF-8 stdout exits 0, prints the PASS identity line, and the merged keys read back from node.json (mode 600)"
+else
+  say "  FAIL  CF-293: the C-locale merge did not exit 0 with the merged keys (exit $cf293_rc)"; selftest_fail
+  printf '%s\n' "$cf293_out" | sed 's/^/    | /'
+fi
+# The literal command shape from the acceptance criteria also has to exit 0 and merge.
+printf '{"node_id":"old","project":"demo"}\n' > "$cf293/plain.json"
+cf293_plain=$(env LC_ALL=C python3 "$HERE/scripts/node_identity.py" "$cf293/plain.json" node_id=cf293 2>&1); cf293_plain_rc=$?
+if [ "$cf293_plain_rc" -eq 0 ] \
+  && printf '%s\n' "$cf293_plain" | grep -Fq "PASS  identity — merged node_id into $cf293/plain.json" \
+  && python3 -B -c 'import json,sys; assert json.load(open(sys.argv[1]))["node_id"] == "cf293"' "$cf293/plain.json"; then
+  say "  PASS  CF-293: env LC_ALL=C python3 exits 0 and node_id reads back from the file"
+else
+  say "  FAIL  CF-293: env LC_ALL=C python3 did not merge cleanly (exit $cf293_plain_rc)"; selftest_fail
+  printf '%s\n' "$cf293_plain" | sed 's/^/    | /'
+fi
+# Red control 1: the pre-fix source must fail under the same ASCII stdout AND leave the merge
+# on disk, which is the false refusal the row describes.
+if git -C "$HERE" show ac695b30:scripts/node_identity.py > "$cf293/prefix.py" 2>/dev/null; then
+  printf '{"node_id":"old","project":"demo"}\n' > "$cf293/red.json"
+  cf293_red=$(env LC_ALL=C PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 python3 "$cf293/prefix.py" "$cf293/red.json" node_id=cf293 2>&1); cf293_red_rc=$?
+  if [ "$cf293_red_rc" -ne 0 ] \
+    && printf '%s\n' "$cf293_red" | grep -Fq 'UnicodeEncodeError' \
+    && python3 -B -c 'import json,sys; assert json.load(open(sys.argv[1]))["node_id"] == "cf293"' "$cf293/red.json"; then
+    say "  PASS  CF-293 red control: pre-fix ac695b30 exits $cf293_red_rc on UnicodeEncodeError while node_id=cf293 is already on disk — this arm discriminates"
+  else
+    say "  FAIL  CF-293 red control: pre-fix ac695b30 did not reproduce the false refusal (exit $cf293_red_rc)"; selftest_fail
+    printf '%s\n' "$cf293_red" | sed 's/^/    | /'
+  fi
+else
+  say "  FAIL  CF-293: pre-fix source unavailable (git show ac695b30:scripts/node_identity.py)"; selftest_fail
+fi
+# Red control 2 (Chapter III.M4.S1 gate): removing every explicit encoding from the fixed
+# source must turn the same merge back into a failure under LC_ALL=C.
+sed -e '/reconfigure(encoding="utf-8")/d' -e 's/, encoding="utf-8"//' \
+  "$HERE/scripts/node_identity.py" > "$cf293/no-encoding.py"
+printf '{"node_id":"old","project":"demo"}\n' > "$cf293/mutant.json"
+if ! grep -Fq 'encoding="utf-8"' "$cf293/no-encoding.py"; then
+  cf293_mut=$(env LC_ALL=C PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 python3 "$cf293/no-encoding.py" "$cf293/mutant.json" node_id=cf293 2>&1); cf293_mut_rc=$?
+  if [ "$cf293_mut_rc" -ne 0 ] \
+    && printf '%s\n' "$cf293_mut" | grep -Fq 'UnicodeEncodeError' \
+    && python3 -B -c 'import json,sys; assert json.load(open(sys.argv[1]))["node_id"] == "cf293"' "$cf293/mutant.json"; then
+    say "  PASS  CF-293 gate: stripping the explicit encoding turns the merge FAIL under LC_ALL=C (exit $cf293_mut_rc, file already merged)"
+  else
+    say "  FAIL  CF-293 gate: the encoding-stripped mutant still passed (exit $cf293_mut_rc)"; selftest_fail
+    printf '%s\n' "$cf293_mut" | sed 's/^/    | /'
+  fi
+else
+  say "  FAIL  CF-293 gate: could not strip every explicit encoding from the fixed source"; selftest_fail
+fi
+rm -rf "$cf293"
 
 say ""
 [ "$fails" -eq 0 ] && finish 0 || finish 1
