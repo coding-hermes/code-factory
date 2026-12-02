@@ -210,7 +210,7 @@ output (`reclaimed_bytes`/`reclaimed_mib` at `:171-178`, plus both TTLs at `:175
   not the directory's own `st_mtime`: a directory stamp does not move when a file deep inside it is
   rewritten, so a pip/go-build cache in active use would otherwise look arbitrarily old. This is
   why a freshly written `.cache/pip` is `kept` and one with nothing newer than the TTL is reaped.
-- `check_scan_scope.py` scans only `docs/audits/code-factory-releng-*.md` and
+- `check_scan_scope.py` scans only files matching `code-factory-releng-*.md` in `docs/audits` and
   `docs/SECURITY-TRIAGE.md` (`:46-48`); the rule is a **case-sensitive, same-physical-line**
   substring check (`:131-135`: `"gitleaks" in line` and `"--log-opts" in line`), exit 0/1/2.
 - `docs/audits` must exist and be listable: `os.stat` + `os.scandir` (`:61-92`) replaced the
@@ -395,6 +395,69 @@ network-denial results.
 Emission and scrape use Part V §V.10 with bounded `reclaim`/`verify` operations and the
 FactoryIdentity of the affected attempt. A passing probe is version-bound to the signed
 profile digest; an unobserved probe is `UNVERIFIED`, never inferred from documentation.
+
+## 18. Safety profiles and executor enforcement (P5G-31)
+
+Measured source pin: `b7d19a7d1b5b7d232d01949bdf0fff8c1536d05d` is the
+code-factory repository commit, including both the code and handbook surfaces below;
+it is not a Bunker or Terminal Jail binary pin and does not attest a deployed host.
+
+Actor: The trusted supervisor and operator select and attest a profile; the workload is
+untrusted. The separate Bunker and Terminal Jail implementations are outside this tree.
+Data shape: Part V defines deployment profiles `kubernetes`, `compose`, `homelab-vpn`,
+and `standalone`; each resolves to `isolation` (`persistent-container` or
+`image-container`), `terminal_jail` (`disabled` or `required`), a signed profile and
+separate workspace, memory and evidence persistence roots. These are target
+configuration choices, not four verified implementations.
+Ordering: Resolve and validate the signed profile and global setting, check host
+capabilities and effective policy, then launch only through the selected executor;
+read back effective isolation before admitting work. Global required plus profile
+disabled is a conflict; global disabled plus profile required selects enforcement.
+Failure behavior: Unsupported or unmeasured isolation is `PROFILE_UNSUPPORTED` or
+`UNVERIFIED` as applicable; missing required guard, policy, capability or bypass proof
+is `ENFORCEMENT_UNAVAILABLE`, with no unguarded fallback in the target contract.
+Recovery rule: Stop admission, preserve evidence, restore authorized policy or host
+capability, and rerun effective and negative probes before resuming; operator rollback
+is distinct from a workload disabling policy.
+
+For **each** deployment profile and either isolation choice, the qualified target in
+§16–17 requires distinct unprivileged role UIDs; user, mount, PID and network namespaces;
+no added capabilities, host socket or device passthrough; no-new-privileges; read-only
+runtime and policy mounts; separate durable workspace, memory and evidence mounts; and
+read-only shared caches. Cgroup v2 target defaults are 8 GiB memory, 256 processes and
+2000 CPU millis; aggregate disk quota is 40 GiB with a 4 GiB admission floor. Only
+configured Crier, proxy, repository-read and broker TLS endpoints are allowed. A
+per-file disk limit is not aggregate quota. Host support and effective settings require
+readback; the profile name itself proves none of them.
+
+With Jail **disabled**, the baseline still applies; the observer plugin is telemetry,
+not a guard. With Jail **required**, the target supervisor constructs the pinned guarded
+executor and read-only policy invocation described in §16 for `terminal`, `subprocess`,
+`tool_exec` and `hook_exec`; policy and supervisor state are control-owned and not
+worker-writable or worker-mounted. UID, ACL, mount and socket separation plus negative
+open/rename and bypass probes are the intended protection against policy rewrite or
+alternate launch. They must be observed, not assumed. Persistent-container,
+image-container and detached-unit paths each need their own effective enforcement probe;
+no result here establishes their runtime capabilities, mounts or egress.
+
+**Code/handbook disagreement:** §§15–17 state a fail-closed supervisor and policy
+contract, but the code-factory scripts do not implement that safety-profile resolver or
+Terminal Jail executor. No in-tree evidence proves workload-resistant enforcement or
+that the target resource/network restrictions are active; these remain unverified
+requirements, not implemented guarantees. The in-tree `scripts/bunker_exec.py` is a
+stream-timeout helper, not a safety executor; `scripts/node_freshness.py` and
+`scripts/node_seed_drift.py` use it for their remote probe preflight.
+
+Deterministic boundary vector for that limited helper: 300 seconds → allowed;
+301 seconds → exceeds ceiling. Validation command (observed output and exit code):
+
+```sh
+python3 -B -c 'import sys; sys.path.insert(0,"scripts"); import bunker_exec as b; assert [(n,b.exceeds_ceiling(n)) for n in (300,301)] == [(300,False),(301,True)]; print("300: allowed; 301: refused")'
+# 300: allowed; 301: refused
+# exit 0
+```
+
+This tests only the helper predicate, not a Jail, network, mount or workload bypass.
 
 ## RED field count: 1 (Metrics §8)
 

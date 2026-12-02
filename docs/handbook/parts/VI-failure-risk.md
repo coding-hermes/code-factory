@@ -400,7 +400,7 @@ to the measured ones (F12-8's correction is recorded in M12 §5 and Part V of th
 
 **Contract that guards it.** CT-16 (docsgate → handbook, UNVERIFIED — the handbook build
 reads no MASTER-DOC output); CT-18 (handbook → owner, UNVERIFIED — the legacy renderer
-hardcodes `docs/master` and does not select the M*.md chapters).
+hardcodes the `master` directory under `docs` (absent in this tree) and does not select the M*.md chapters).
 
 ## 12. Unproven wires — the register's RED and UNVERIFIED sides
 
@@ -1404,3 +1404,45 @@ The manager and state-store classes added this wave, on the same columns:
 | 27 | Memory sync conflicts (R-31) | preserve all conflicting digests, no last-writer-wins | foreman + sync owner | VII.18.1 explicit resolution record | both diverged entries survive once |
 | 28 | Unavailable verifier/model (R-32) | outcomes `unknown`, closure defers | scheduler + gitreins + proxy | verifier recovery, re-grade | re-grade replaces the gap |
 | 29 | Pressure/unsafe cleanup (R-33) | protection before selection | safety owner (M8) | prevention (recovery is R-10) | cited evidence survives pressure |
+
+## 37. Cleanup safety and concurrent reaping (P5G-33)
+
+**What fails.** A reference or lease can be created after an orphan check but before
+removal; a crash can also leave a partially deleted target whose original decision is
+lost. Neither a registry snapshot nor a grace period closes that race.
+
+Actor: The target's cleanup authority serializes reference/lease creators and reapers;
+the operator owns quiescence and recovery until that authority exists.
+Data shape: The required durable record keys each target by immutable identity and
+generation, records active references and leases, and records cleanup operation id,
+phase, deletion progress and outcome. A tombstoned generation cannot be reused.
+Ordering: Required protocol, not current implementation: in the same serializable
+transaction or per-target exclusive lock, a creator verifies ACTIVE then adds its
+reference/lease; a reaper verifies no protections and durably changes ACTIVE to
+DELETING with a stable operation id before releasing the lock. Creators must refuse
+DELETING; deletion runs only for that claimed identity and generation. All writers
+must use this authority, including those creating evidence references.
+Failure behavior: Unknown authority, incomplete protection data, or an ambiguous
+identity fails closed; preserve evidence and block new references rather than assume
+an orphan. Record deletion errors and retain the DELETING claim.
+Recovery rule: After restart, recover the same operation and generation from the
+durable DELETING record; idempotently continue its remaining steps or escalate an
+identity mismatch. Never classify the partial target as a fresh unprotected orphan;
+mark DELETED only after verified completion, retaining the tombstone.
+
+**Handbook/code disagreement.** Section 33 requires protection before selection, but
+at repository commit `b7d19a7d` (source surface: this tree's
+`scripts/node_hygiene.py`) the node reaper reads a registry once, scans candidates and
+deletes them without a shared creator lock, durable deletion claim or restart journal;
+a rerun rescans. Its registry protects live IDs in that snapshot, not all evidence
+references. Therefore the protocol above is TARGET-UNIMPLEMENTED, not a safety claim
+about the current reaper. Until implemented, stop creators and reaping under one
+operator-controlled maintenance boundary; if that cannot be proven, do not reap, and
+preserve and investigate partial cleanup manually.
+
+**Deterministic verification procedure.** Execute `python3 -m unittest discover -s tests -p test_node_provisioning.py -k OrphanReap`.
+Observed exit code: 0 (five tests passed). The fixture in
+`tests/test_node_provisioning.py` checks current registry protection, orphan removal,
+and a repeated apply; it does not demonstrate creator/reaper serialization or crash
+recovery. Those remain required future tests, not evidence of the proposed protocol.
+
