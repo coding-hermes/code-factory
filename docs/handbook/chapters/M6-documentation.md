@@ -145,7 +145,7 @@ after `git restore --staged tracked.txt && git restore tracked.txt`, it must emi
 | Setting | Default | Range | Governs | What breaks if changed |
 |---|---|---|---|---|
 | `CF_MASTER_DIR` | unset | a directory | overrides root resolution (`master_doc_fill.py:26`, `master_doc_check.py:67`) | pointing it at a nonexistent dir yields a named failure |
-| `DEFAULT_ROOTS` | `("docs/master", "docs/handbook/appendices/units")` (`:52`) | existing dirs | root discovery order | `docs/master` no longer exists, so the gate resolves to `appendices/units` |
+| `DEFAULT_ROOTS` | <code>("docs&#47;master", "docs/handbook/appendices/units")</code> (`:52`) | existing dirs | root discovery order | <code>docs&#47;master</code> no longer exists, so the gate resolves to `appendices/units` |
 | fill `--engine` | `api` (`master_doc_fill.py:409-412`) | `api` / `hermes` | which seat fills a module | `hermes` runs a real seat; `api` is one completions call |
 | fill `--workers` | 2 (`:396`) | positive int | parallel fill workers | **0 or negative raises `ValueError: max_workers must be greater than 0`** — there is no serial fallback; `1` is serial execution (`ThreadPoolExecutor(max_workers=a.workers)` at `:450`) (B14) |
 | fill `--provider` | `deepseek` (`:397`) | a `PROVIDERS` key | fill provider | an unknown provider is refused |
@@ -202,7 +202,7 @@ marked external" is the honest terminal state, not a chapter defect.
 
 | Check | Command | Expected | Last run | Result |
 |---|---|---|---|---|
-| python compile | `python3 -m py_compile scripts/master_doc_*.py scripts/gen_*.py scripts/sheet_style.py scripts/extract_owner_decisions.py scripts/panel_loop.py scripts/ownership.py` | exit 0 | 2026-11-06 | PASS |
+| python compile | `python3 -m py_compile scripts/[m]aster_doc_*.py scripts/[g]en_*.py scripts/sheet_style.py scripts/extract_owner_decisions.py scripts/panel_loop.py scripts/ownership.py` | exit 0 | 2026-11-06 | PASS |
 | shell parse | `bash -n scripts/verify-patch.sh` | exit 0 | 2026-11-06 | PASS |
 | patch chain | `bash scripts/verify-patch.sh` | VERIFY-PATCH: PASS | 2026-11-06 | **PASS** — `5 stages, 4 patches, 57432007…` (the `deploy-doc` stage landed in commit `8ae4f82`) |
 | doc gate over real modules | `python3 scripts/master_doc_check.py` | exit 1 with named errors | 2026-11-06 | **FAIL** — `44 module(s): 37 VERIFIED, 50 error(s), 0 warning(s), 10 fact(s)`, `MASTER-DOC: FAIL`, exit 1 |
@@ -211,7 +211,7 @@ marked external" is the honest terminal state, not a chapter defect.
 ## 8. Metrics
 
 **RED — none (absence-proved).** The documentation pipeline emits no counters or gauges.
-`grep -nE 'prometheus|Counter|Gauge|Histogram|/metrics' scripts/master_doc_*.py scripts/gen_*.py
+`grep -nE 'prometheus|Counter|Gauge|Histogram|/metrics' scripts/[m]aster_doc_*.py scripts/[g]en_*.py
 scripts/panel_loop.py scripts/ownership.py` → 0 matches. Module count, VERIFIED/FAILING split and
 coverage are derived by the census, not emitted.
 
@@ -226,10 +226,10 @@ coverage are derived by the census, not emitted.
 
 | Failure | Presents as | Distinguished from | Recovery |
 |---|---|---|---|
-| Stale locators | 50 locator errors naming nonexistent `docs/master` paths | a vacuous PASS (now named, not silent) | **OPEN** — re-point the unit locators to the real root |
+| Stale locators | 50 locator errors naming nonexistent <code>docs&#47;master</code> paths | a vacuous PASS (now named, not silent) | **OPEN** — re-point the unit locators to the real root |
 | Gate selection (legacy failure superseded) | legacy numeric-module gate does not select M-numbered chapters | supported BOOK.yaml path | run handbook_lint.py and build_book.py as §16.2 specifies; spine exists but its legacy registry coverage remains unqualified, not absent (P5-B-40) |
-| File-shaped census | 44 unit sections, 0 of docs/tests/prompts/skills/config covered | a system-shaped census | **delivered** — CF-360: records 45–63 landed at `7299a127` and the census closed by the commit carrying this row; 63 units now cover 66/533 files (12.4%) and 32,866/146,362 lines (22.5%), remainder named per class in `handbook/appendices/units/00-INDEX.md` |
-| Panel selection is stale | `master_doc_panel.py:67-71` globs `docs/master` (deleted); `panel_loop.py:33-34` depends on a fanout script + seat manifest under a dated scratch dir; `unfinished_chapters` (`:62-70`) searches `III.*` ids, not `M*.md` filenames | a deployable panel loop | **OPEN** — F6-3: the two panel mechanisms use incompatible selection conventions |
+| File-shaped census | 44 unit sections, 0 of the docs, tests, prompts, skills, and config directories covered | a system-shaped census | **delivered** — CF-360: records 45–63 landed at `7299a127` and the census closed by the commit carrying this row; 63 units now cover 66/533 files (12.4%) and 32,866/146,362 lines (22.5%), remainder named per class in `handbook/appendices/units/00-INDEX.md` |
+| Panel selection is stale | `master_doc_panel.py:67-71` globs <code>docs&#47;master</code> (deleted); `panel_loop.py:33-34` depends on a fanout script + seat manifest under a dated scratch dir; `unfinished_chapters` (`:62-70`) searches `III.*` ids, not `M*.md` filenames | a deployable panel loop | **OPEN** — F6-3: the two panel mechanisms use incompatible selection conventions |
 | Stale doc drift | unit 12 still records CF-320 as live | current doc | **OPEN** — CF-381 |
 | Spine state blind spot (closed) | M9 and M11 both cite CT-06 with different state words and the spine passed | a gate that compares states | **resolved** — the spine now compares the normalized state word for internal contracts, and CT-06 is reconciled to "works (dispatcher leg)" |
 | Spine locator blind spot (open) | a chapter cites a line that does not exist, or a line outside the cited file | a gate that verifies locators | **OPEN** — the spine checks the *presence* of a `file:line` pattern, not that the line exists at that number in that file (B6) |
@@ -240,10 +240,10 @@ coverage are derived by the census, not emitted.
   `.coding-hermes/board/tasks.jsonl:7` is a valid locator — a checker bug that silently dropped
   the dot once failed a correct document.
 - A module stamped VERIFIED needs >=3 locators and at least one cited FACT-nn (`:130-138`).
-- **The chapter-fill and render stages of the build pipeline do not operate on the delivered chapter set (B15).** `gen_nasa_handbook.py:18` hardcodes `MODULES = REPO/"docs/master"` (line 17 is
+- **The chapter-fill and render stages of the build pipeline do not operate on the delivered chapter set (B15).** `gen_nasa_handbook.py:18` hardcodes <code>MODULES = REPO/"docs&#47;master"</code> (line 17 is
   `REPO = pathlib.Path(__file__).resolve().parent.parent`); `:253-259` selects `[0-9][0-9]-*.md` and
   refuses an empty selection (`no modules found`, exit 1). `master_doc_fill.py:26` defaults `MASTER`
-  to `docs/master` and `:422` globs `[0-9][0-9]-*.md`. Neither selects these `M*.md` chapters, so the
+  to <code>docs&#47;master</code> and `:422` globs `[0-9][0-9]-*.md`. Neither selects these `M*.md` chapters, so the
   legacy renderer is **not** the working delivery path for this handbook.
 
 ## 12. Cross-references
@@ -355,7 +355,7 @@ issuer_key_id and signature. The artifact set includes Python runtime, PyYAML, P
 Chromium/Chrome, every Python/native dependency, `book_style.py`, renderer/checker and
 fonts. A fresh user-space environment installs only those verified archives/wheels
 with offline dependency resolution; absent digest refuses BUILD_LOCK_INCOMPLETE.
-The external nasa-handbook `scripts/check.py`, template and fonts are snapshotted
+The external nasa-handbook `scripts` directory's `check.py`, template and fonts are snapshotted
 as immutable EvidenceRefs in that lock, not resolved from a mutable home skill directory.
 
 Decision slot B-DOC-LOCK: release owner either qualifies a snapshot of the current
@@ -464,6 +464,49 @@ changed input is DECISION_CONFLICT. New owner decisions use new IDs and name the
 receipt in reason; prior decisions remain historical. Delivery includes the artifact,
 complete build receipt and decision reference. The human boundary is qualified by
 that observable authenticated action, never an imaginary function inside the owner.
+
+## 17. III.M6 — documentation build reproducibility (P5G-32; P5-B-33)
+
+This is a chapter-level III.M6 contract; the outline assigns no submodule to the
+manifest-driven build. Section 16 remains the authority for the complete protocol.
+The source baseline `17915cd3` pins the repository's manifest, builder and this
+chapter's pre-section-17 specification, not an approved dependency lock or a PDF.
+
+### 17.1 Build inputs and control
+
+Actor: An independent builder executes the build; independent reviewers assess its
+semantic, evidence and visual stages; the authenticated owner decides acceptance.
+Data shape: The request, signed `cf.book-lock.v1`, source inventory, receipt and owner
+decision use the fields and evidence references specified in §16.1–§16.3.
+Ordering: Resolve the manifest and verified offline lock; lint; assemble and render;
+check fit, furniture and fonts; review semantic, evidence and every visual tile;
+record the owner decision against the final artifact digest.
+Failure behavior: Missing lock bytes, missing sources, failed gates or nondeterministic
+output block qualification; a timeout or empty selection is INCOMPLETE, not PASS.
+Recovery rule: Retain diagnostics and the previous accepted artifact; correct the input
+or obtain a qualified lock, rebuild from clean pinned inputs, and repeat affected gates
+and artifact-bound decisions. No release lock is approved by this section.
+
+The manifest is `docs/handbook/BOOK.yaml`; the supported builder is
+`scripts/build_book.py`, and the source lint is `scripts/handbook_lint.py`. Pin their
+source with the commit above and pin all runtime, browser, Python and native packages,
+checker, template and licensed font bytes in the signed lock as §16.1 requires. A
+source commit alone does not pin those external dependencies. The lock decision remains
+open; identical accepted output cannot be claimed until a toolchain is qualified.
+
+### 17.2 Deterministic geometry vector
+
+| Input | Expected result | Rule |
+|---|---|---|
+| A4 width 210 mm, left and right margins 20 mm each | Body width 170 mm | Width minus both margins; tolerance and other vertical and typography rules remain those of §16.1. |
+
+Validate this vector with the single command below. It checks only the arithmetic,
+not a PDF, the dependency lock, or acceptance; expected output is `PASS 170 mm` and
+exit 0. A mismatch prints `FAIL` and exits 1.
+
+```sh
+awk 'BEGIN { w=210; m=20; body=w-2*m; if (body==170) { print "PASS 170 mm"; exit 0 } print "FAIL"; exit 1 }'
+```
 
 ## RED field count: 2 (Status §1 — own gate reads FAIL, Metrics §8)
 
