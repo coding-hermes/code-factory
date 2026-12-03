@@ -7,6 +7,24 @@
 | Revision | `d8c7796` — the `origin/main` tip every locator below was measured against; the file's own last-touching commit is `5634d58` (2026-11-04, "feat(scripts): measure lane workdir staleness and refuse to dispatch past a bound (CF-212)") |
 | Status | **VERIFIED — 151 locator citations (104 distinct file:line pairs across 7 files), all resolve; cites fact: FACT-01, FACT-09, FACT-10; the fetch/is-it-fresh question answered by measurement (§3 rows 4-6); eleven defects recorded in §8, the first of which is that this module produces none of the `checkout_freshness` rows it was credited with** |
 
+> **CF-297 amendment (2026-12-02) — the verdict logic changed.** Every claim below that a
+> run with nothing measured, or a run whose fetch failed, still prints `FRESHNESS: PASS` or
+> exits 0 under `--gate` is **superseded**. Current behaviour, proven by the CF-297 arm in
+> `tests/selftest.sh` and by a fixture transcript with a pre-fix red control:
+>
+> | Run | Verdict line | Exit without `--gate` | Exit with `--gate` |
+> |---|---|---|---|
+> | any `FAIL` row | `FRESHNESS: FAIL ({n} of {N} workdirs, max lag {L})` | 0 | 1 |
+> | nothing measured | `FRESHNESS: UNVERIFIED (0 of {N} workdirs measured; …)` | 0 | 1 |
+> | fetch-failure `WARN` (lag counted from refs nobody refreshed) | `FRESHNESS: UNVERIFIED (… fetch failure(s): …)` | 0 | 1 |
+> | all measured, none stale | `FRESHNESS: PASS ({m} measured, max lag {L})` | 0 | 0 |
+>
+> The unmeasurable rows are also named on one line, `unmeasurable ({n}): <name> [<kind>], …`,
+> so a skipped workdir carries its reason in the aggregate as well as in its own row. `--json`
+> gained `measured`, `verdict_status` and `verdict`. `--strict` semantics are unchanged.
+> Rows below that still describe the pre-fix verdict are retained as history, not as current
+> behaviour.
+
 ## 1. Purpose and why it matters
 
 - What it is: a **read-only measurement** of how far each lane workdir has drifted from its
@@ -272,7 +290,9 @@ values the module already decided, with nothing measured behind it.
 | stdout | `strict: {value}` | `--strict` escalated a `WARN` [scripts/repo_freshness.py:500-503] | descriptive |
 | stdout | `repo-freshness: {n} workdirs, {m} measured ({p} fresh, {f} failed), {w} unmeasurable, {e} fetch errors (bound {b}, fetch {on\|off}, max lag {L}, {gate\|report})` | end of every run [scripts/repo_freshness.py:519-524] | descriptive — counters over rows |
 | stdout | `FRESHNESS: FAIL ({n} of {N} workdirs, max lag {L})` | at least one `FAIL` [scripts/repo_freshness.py:526-529] | descriptive |
-| stdout | `FRESHNESS: PASS ({m} measured, max lag {L})` | **no** `FAIL` row — including when `m` is 0 [scripts/repo_freshness.py:530-531] | descriptive, and measured false as a freshness claim (§3 rows 6, 9, 11, 12) |
+| stdout | `FRESHNESS: PASS ({m} measured, max lag {L})` | **no** `FAIL` row, `m > 0`, and no fetch-failure `WARN` (CF-297) | descriptive; superseded pre-CF-297 when `m` was 0 (§3 rows 6, 9, 11, 12) |
+| stdout | `FRESHNESS: UNVERIFIED (0 of {N} workdirs measured; …)` | nothing measurable, or every measurement came from unrefreshed refs (CF-297) | descriptive — `--gate` exits 1 on it |
+| stdout | `unmeasurable ({n}): {name} [{kind}], …` | at least one `WARN` row (CF-297 AC3) | descriptive — names every skipped workdir and its reason |
 | stdout | `  FAIL  scheduler-db — {config_error}` | an argument or database error, whatever the argument was [scripts/repo_freshness.py:632-633] | evidentiary of the error, misattributed to the database |
 | stdout | `FRESHNESS: FAIL (config: {error})` | the same [scripts/repo_freshness.py:634] | descriptive |
 | stdout | `project row has an empty workdir` | the row's workdir is blank [scripts/repo_freshness.py:289] | evidentiary |
@@ -296,8 +316,8 @@ code.
 | Failure | Direction | Presents as | Distinguished from | Recovery |
 |---|---|---|---|---|
 | The remote is unreachable and `lag > bound` | **fail-closed, but on a stale number** | `FAIL … lag N > bound 0 …; fetch failed: …`, exit 1 only with `--gate` (§3 row 5) | a reachable remote prints no `fetch failed:` clause | the row names the fetch error; re-run when the remote answers, because `N` is the last refs' count and the remote may already be further ahead |
-| The remote is unreachable and `lag <= bound` | **fail-open** | `WARN … ; fetch failed: …`, then `FRESHNESS: PASS`, exit 0 — even under `--gate` (§3 rows 6-7) | `--strict` turns it into `FAIL` (§3 row 8) | run with `--strict` if a gate must refuse on "unproven"; otherwise treat `PASS` as "nothing known to be stale" |
-| **Nothing was measurable at all** | **fail-open, worst case** | `FRESHNESS: PASS (0 measured, max lag 0)`, exit 0 — an empty workdir, or no `git` on `PATH` (§3 rows 11-12) | a real fleet run still prints `0 failed` but names its measured count | read the `{m} measured` figure, not the verdict; a gate needs `--strict` |
+| The remote is unreachable and `lag <= bound` | **fail-closed since CF-297** | `WARN … ; fetch failed: …`, then `FRESHNESS: UNVERIFIED (… fetch failure(s) …)`, exit 1 under `--gate` (§3 rows 6-7; pre-fix this printed `PASS` and exited 0) | a reachable remote's in-bound row prints no `fetch failed:` clause and the verdict is `PASS` | re-run when the remote answers; `--strict` is no longer required for `--gate` to refuse |
+| **Nothing was measurable at all** | **fail-closed under `--gate` since CF-297** | `FRESHNESS: UNVERIFIED (0 of N workdirs measured; …)`, exit 1 under `--gate`, exit 0 as a plain report — an empty workdir, or no `git` on `PATH` (§3 rows 11-12; pre-fix this printed `PASS` in both modes) | the `unmeasurable (N): …` line names each skipped workdir and its kind | read the verdict, not `0 failed`; a run that proved nothing no longer claims a green |
 | The fleet's workdirs are mostly not git repos | **fail-open by scale** | 47 `WARN not a git workdir` rows and a `PASS` verdict over 6 (§3 row 9) | a genuine non-git workdir and a stand-in directory look identical on the row | fix the workdirs (the stand-in tree is not a checkout) or accept that this probe covers six trees, not 53 |
 | `git` is not on `PATH` | **fail-open and misattributed** | `not a git workdir (…): FileNotFoundError … 'git'`, `PASS (0 measured)`, exit 0 (§3 row 12) | a real non-git directory prints `fatal: not a git repository …` instead | install `git` or fix `PATH`; the tell is the exception class in the row |
 | A branch's upstream is a local branch | **fail-open** | the row compares against the local branch (`local-copy vs main`) and the fetch fails on `'main' does not appear to be a git repository` (§3 row 15) | a remote-tracking comparison prints `<remote>/<branch>` | set a real upstream; the row never says the comparison is local |
@@ -346,9 +366,9 @@ on, and `--no-fetch` turns it off [scripts/repo_freshness.py:574-579]; `--max-fe
   [scripts/repo_freshness.py:336-343] — and the fetch is what makes the number mean anything:
   without it the same tree reported `lag 0` while sitting three commits behind (§3 row 4).
   (c) **When the remote is unreachable** it keeps counting from the refs it already has and names
-  the failure on the row (`; fetch failed: …`); the verdict stays `WARN` if the stale count is
-  within the bound and `FAIL` if it is not. The `WARN` case still prints `FRESHNESS: PASS` and
-  exits 0, with or without `--gate`.
+  the failure on the row (`; fetch failed: …`); the verdict is `FAIL` when the stale count is over
+  the bound and `UNVERIFIED` when it is not, because a lag counted from refs nobody refreshed is
+  not today's lag (CF-297; pre-fix this printed `PASS` and exited 0 even under `--gate`).
 - **The premise corrected.** `verify-node.sh`'s `checkout_freshness` leg runs
   [scripts/verify-node.sh:122] — `node_freshness.py`, not this file — and the
   `FAIL … sync — behind=26` shape is that script's row [scripts/node_freshness.py:343]. This module
@@ -368,7 +388,7 @@ on, and `--no-fetch` turns it off [scripts/repo_freshness.py:574-579]; `--max-fe
 |---|---|---|
 | 1 | **This module is credited with output it does not produce.** The `checkout_freshness` verdict comes from a different script, and nothing in the repo or the fleet config invokes `repo_freshness.py`. A reader who trusts the attribution concludes a dispatcher is protected by a gate that no dispatcher runs | [scripts/verify-node.sh:122] [scripts/node_freshness.py:343] [tests/selftest.sh:2095]. **Not yet filed** |
 | 2 | **CF-212's criteria 2 and 3 are unmet while the row is still open.** Nothing refreshes a workdir before a dispatch, and nothing refuses one; this script only measures. Criterion 4 is met (DB enumeration), criterion 1 is met for a probe | [.coding-hermes/board/tasks.jsonl:187] [scripts/repo_freshness.py:37]. **Not yet filed** |
-| 3 | **`FRESHNESS: PASS` is printed when no workdir was measured, and `--gate` ignores `WARN`.** Measured: 0-measured runs exit 0; an unreachable remote with `lag 0` exits 0 under `--gate`; the real fleet passes on 6 of 53 | §3 rows 6, 7, 9, 11, 12. **Not yet filed** |
+| 3 | ~~**`FRESHNESS: PASS` is printed when no workdir was measured, and `--gate` ignores `WARN`.**~~ **RESOLVED by CF-297 (2026-12-02):** a zero-measured run now prints `FRESHNESS: UNVERIFIED` and refuses `--gate`; a fetch-failure `WARN` is UNVERIFIED and refuses `--gate`. Proven by the CF-297 arm in `tests/selftest.sh` plus a pre-fix red control. Measured before the fix: 0-measured runs exited 0 under `--gate`; an unreachable remote with `lag 0` exited 0 under `--gate`; the real fleet passed on 6 of 53 | §3 rows 6, 7, 9, 11, 12. **Filed as CF-297, fixed** |
 | 4 | **A stale-ref measurement is indistinguishable from a live one.** `--no-fetch` prints the identical `PASS … lag 0 …` row with no in-row marker that no fetch happened — the header carries `fetch off`, the row does not. A consumer parsing rows sees freshness | §3 transcript 2. **Not yet filed** |
 | 5 | **A local-branch upstream makes the probe fetch a branch name as if it were a remote**, and then compares against that local branch — not a remote freshness measurement at all, reported as `WARN` then `PASS` | `remote = target.split("/")[0]` [scripts/repo_freshness.py:338]; §3 row 15. **Not yet filed** |
 | 6 | **"last fetch" is `FETCH_HEAD`'s mtime, which is repo-global, not per-remote.** Any fetch by any tool in that repository resets it, so `--max-fetch-age` can be satisfied by a fetch that did not touch this workdir's comparison ref. Measured: the live checkout's `last fetch` moved from `58s` to `0s` between two consecutive runs | [scripts/repo_freshness.py:345-353]; §3 rows 1-2. **Not yet filed** |

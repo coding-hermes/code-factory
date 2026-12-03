@@ -30,6 +30,17 @@ HEAD, a detached HEAD and a branch with no upstream. An unmeasurable workdir is
 WARN, because "cannot measure" is not proof of staleness; `--strict` escalates
 every WARN to FAIL so a gate can refuse on "unknown" as well as on "behind".
 
+The verdict is a claim, so it is only printed when the run can support it:
+
+  * any FAIL row                                -> FRESHNESS: FAIL
+  * no workdir measured at all                  -> FRESHNESS: UNVERIFIED
+  * a fetch-failure WARN (the lag was counted
+    from refs nobody refreshed)                 -> FRESHNESS: UNVERIFIED
+
+`--gate` refuses every verdict that is not PASS, so a caller cannot read
+"unknown" as "fresh". Without `--gate` the same runs still exit 0, but the
+verdict line never claims PASS.
+
 Staleness bound: `--bound N` (default 0, any commit behind is stale). A workdir
 more than N commits behind prints FAIL naming the lag. `--gate` makes the
 process exit non-zero, so a dispatcher refuses the tick:
@@ -42,7 +53,9 @@ Usage:
   scripts/repo_freshness.py --workdir ~/crier --no-fetch
   scripts/repo_freshness.py --json
 
-Exit codes: 0 ok (stale rows without --gate still exit 0), 1 gate failed,
+Exit codes: 0 ok (stale rows without --gate still exit 0, but the verdict line
+says FAIL), 1 gate failed (a FAIL row, a fetch-failure WARN, or a run that
+measured nothing — `--gate` never exits 0 on an unproven measurement),
 2 config error (unreadable database, bad arguments).
 
 stdlib + the git CLI only. The only network call is the fetch it reports.
@@ -503,6 +516,54 @@ def apply_bounds(results: list, opts: argparse.Namespace) -> None:
                 probe.value = f"strict: {probe.value}"
 
 
+def classify(results: list, opts: argparse.Namespace) -> tuple:
+    """Return (status, verdict_text, exit_code) for a completed run.
+
+    A verdict is a claim about the fleet's freshness, so it may only be printed
+    when the run can support it (CF-297):
+
+      * any FAIL row                      -> FAIL
+      * no workdir measured at all        -> UNVERIFIED, never PASS: a run that
+                                             proved nothing is not a green
+      * a fetch-failure WARN              -> UNVERIFIED: "lag 0" counted against
+                                             refs nobody refreshed describes the
+                                             last-known remote, not today's
+
+    `--gate` refuses every verdict that is not PASS, so a dispatcher cannot read
+    "unknown" as "fresh". Without `--gate` the exit code stays 0 for a report,
+    but the verdict line still never claims PASS.
+    """
+    measured = [p for p in results if p.lag is not None]
+    failed = [p for p in results if p.status == "FAIL"]
+    warned = [p for p in results if p.status == "WARN"]
+    unrefreshed = [p for p in warned if p.kind == "fetch-failed"]
+    max_lag = max((p.lag for p in measured), default=0)
+
+    if failed:
+        status = "FAIL"
+        text = f"FAIL ({len(failed)} of {len(results)} workdirs, max lag {max_lag})"
+    elif not measured:
+        status = "UNVERIFIED"
+        text = (
+            f"UNVERIFIED (0 of {len(results)} workdirs measured; "
+            f"{len(warned)} unmeasurable — nothing was proven fresh or stale)"
+        )
+    elif unrefreshed:
+        status = "UNVERIFIED"
+        text = (
+            f"UNVERIFIED ({len(measured)} measured but {len(unrefreshed)} fetch "
+            f"failure(s): the comparison refs were not refreshed, so the lag is "
+            f"not today's)"
+        )
+    else:
+        status = "PASS"
+        text = f"PASS ({len(measured)} measured, max lag {max_lag})"
+
+    if opts.gate and status != "PASS":
+        return status, text, EXIT_GATE
+    return status, text, EXIT_OK
+
+
 def report_text(results: list, opts: argparse.Namespace, header: str) -> int:
     print(header)
     for probe in results:
@@ -522,16 +583,14 @@ def report_text(results: list, opts: argparse.Namespace, header: str) -> int:
         f"{len(fetch_failed)} fetch errors "
         f"(bound {opts.bound}, fetch {'on' if opts.fetch else 'off'}, max lag {max_lag}, {mode})"
     )
+    # CF-297 AC3: every unmeasurable workdir is named with the reason it was skipped.
+    if warned:
+        named = ", ".join(f"{p.name} [{p.kind}]" for p in warned)
+        print(f"unmeasurable ({len(warned)}): {named}")
 
-    if failed:
-        print(
-            f"FRESHNESS: FAIL ({len(failed)} of {len(results)} workdirs, max lag {max_lag})"
-        )
-    else:
-        print(f"FRESHNESS: PASS ({len(measured)} measured, max lag {max_lag})")
-    if opts.gate and failed:
-        return EXIT_GATE
-    return EXIT_OK
+    _status, text, rc = classify(results, opts)
+    print(f"FRESHNESS: {text}")
+    return rc
 
 
 def main(argv: Optional[list] = None) -> int:
@@ -564,7 +623,10 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument(
         "--gate",
         action="store_true",
-        help="exit 1 when any workdir FAILs, so a dispatcher can refuse",
+        help=(
+            "exit 1 unless the verdict is PASS: a FAIL row, a fetch-failure WARN "
+            "or a run that measured nothing refuses"
+        ),
     )
     ap.add_argument(
         "--strict",
@@ -638,6 +700,7 @@ def main(argv: Optional[list] = None) -> int:
     apply_bounds(results, opts)
 
     if opts.json:
+        status, verdict_text, rc = classify(results, opts)
         payload = {
             "header": header,
             "bound": opts.bound,
@@ -646,14 +709,15 @@ def main(argv: Optional[list] = None) -> int:
             "gate": opts.gate,
             "max_fetch_age": opts.max_fetch_age,
             "workdirs": [p.as_dict() for p in results],
+            "measured": sum(1 for p in results if p.lag is not None),
             "failed": sum(1 for p in results if p.status == "FAIL"),
             "warned": sum(1 for p in results if p.status == "WARN"),
             "passed": sum(1 for p in results if p.status == "PASS"),
+            "verdict_status": status,
+            "verdict": verdict_text,
         }
         print(json.dumps(payload, indent=2))
-        if opts.gate and payload["failed"]:
-            return EXIT_GATE
-        return EXIT_OK
+        return rc
 
     return report_text(results, opts, header)
 
