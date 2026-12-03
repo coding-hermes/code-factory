@@ -1633,8 +1633,9 @@ and event plus `.coding-hermes/board/transactions/<operation_id>.json`:
 `{schema_version: board-transaction.v1, operation_id, project_id, board_id,
 transition, claim_group_id, group_claim, wave_plan_digest, tasks_digest,
 events_digest}`. M4 §15.2 step 3 owns this membership, and it is closed:
-`group_claim` carries the ordered `task_id`, `claim_id`, `claim_generation`,
-`new_revision`, `row_digest` and `event_digest` members; `wave_plan_digest` is
+`group_claim` is an array in request order, with one member even for a single-task
+claim; each member carries `task_id`, `claim_id`, `claim_generation`,
+`new_revision`, `row_digest` and `event_digest`; `wave_plan_digest` is
 present exactly for `transition:"claim"` and absent for `renew`/`release`; the two
 whole-file digests cover the complete resulting bytes. The marker carries no self
 digest, no signature and no candidate OID. An earlier revision of this section

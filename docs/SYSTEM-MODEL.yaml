@@ -1665,7 +1665,7 @@ execution_contracts:
       identity_fields: [launch_id, execution_key, boot_id, process_instance_id, native_session_id, state_version]
       cancellation_request_fields: [request_id, expected_state_version, reason, launch_id, execution_key, boot_id, process_instance_id, native_session_id]
       runtime_conformance: unverified; offline vectors only
-    board_writer:
+    broker:
       owns: [row and event reduction, operation marker, protected-ref CAS, remote readback]
       does_not_own: [harness execution, inference usage, backup release]
     inference_proxy:
@@ -1789,7 +1789,7 @@ execution_contracts:
       legacy_projection: text and verification survive only as migration evidence; they are never executable canonical fields.
     TaskRow:
       schema_version: cf.board-task.v1
-      writer: board_writer
+      writer: broker
       fields:
         schema_version: {type: string, const: cf.board-task.v1}
         kind: {type: string, const: task}

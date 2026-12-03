@@ -422,7 +422,7 @@ The following map records which review requirements are answered normatively by 
 | R3 | Authoritative revision and copies | §15 and §§15.1–15.3 make the published ref authoritative, assign the broker as publisher, bind observations to the remote Git OID and freshness, and enforce protected-ref claim CAS and fencing across clones. | resolved | CV-04-A, CV-04-B, CV-04-D, CV-04-E |
 | R4 | Empty, unreadable, malformed and stale observations | §15.1 names read statuses, but does not complete the required reader-observation contract for all missing/unreadable/stale/malformed cases, partial observation, and alert/repair behavior. | open | none |
 | R5 | Accepted verdict and published closeout proof | §15.4 defines the staged-guard, judgment, publication, closure-CAS and remote-readback order, with validators and failure behavior. | resolved | none |
-| R6 | Partial-write recovery | §§15.1 and 15.3 define row/event pairing, staging and CAS failure states, partial-publication detection, operation-journal recovery, corrective publication, restore validation and admission re-enable. | resolved | CV-04-C, CV-04-F |
+| R6 | Partial-write recovery | §§15.1 and 15.3 define row/event pairing, staging and CAS failure states, partial-publication detection, operation-journal recovery, corrective publication, restore validation and admission re-enable. | resolved | CV-04-C, CV-04-G |
 | R7 | Scheduler-facing reads and ownership | §15 does not draw the scheduler-facing read paths or assign the owners across Scheduler, foreman, claims and published state. | open | none |
 | R8 | Required board metrics | §15 does not define the required board metric set with units, dimensions, ownership, denominator policy and acceptance verification. | open | none |
 
@@ -688,6 +688,12 @@ ordering vocabulary. `cf.board-claim.v1` and `cf.group-claim.v1` are retired nam
 not accepted target versions. Renew and release remain the registered transitions of
 this same request body; they do not allocate a new group claim.
 
+This section specifies the target contract, not a claim of deployed conformance.
+The current `scripts/board_read.py` reads legacy JSONL rows and skips malformed
+lines; it does not implement this marker validation or the fail-closed reducer.
+Its behavior is a finding to be reconciled by implementation work, not evidence
+that this target protocol is deployed.
+
 The broker is the only actor permitted to claim. No worker, foreman, scheduler,
 boardctl invocation or other clone may construct or submit a candidate against the
 protected canonical ref: non-broker writes are denied by server policy (§15), and
@@ -740,9 +746,10 @@ The broker serializes project effects against epoch advance (Part I §1.9.3a), t
 3. Constructs one candidate Git commit with sole parent equal to the old remote OID.
    It appends exactly one TaskRow/Event pair per claimed task and adds the Part I
    §1.9.6 marker at `.coding-hermes/board/transactions/<operation_id>.json`. Marker
-   membership is closed: `operation_id`, `project_id`, `board_id`, `transition`,
-   `claim_group_id`, the registered `group_claim` member (ordered `task_id`,
-   `claim_id`, `claim_generation`, `new_revision`, `row_digest`, `event_digest`) and
+   membership is closed: `schema_version: board-transaction.v1`, `operation_id`,
+   `project_id`, `board_id`, `transition`, `claim_group_id`, the `group_claim` array
+   (one member even for a single-task claim), ordered by the request, containing `task_id`,
+   `claim_id`, `claim_generation`, `new_revision`, `row_digest`, `event_digest`, and
    `wave_plan_digest`, plus the two whole-file digests `tasks_digest` and
    `events_digest` over the complete resulting bytes. `wave_plan_digest` is present
    exactly for `transition:"claim"` and is absent for `renew`/`release`; its covered
@@ -812,7 +819,7 @@ and the broker records REPAIR_REQUIRED (CV-04-C). Part VI §35.2 states the same
 distinction from the failure side.
 The recovery owner is the manager's board adapter. It preserves the bad commit as
 incident evidence, appends a corrective commit derived from the last verified parent,
-validates complete row/event correspondence and only then re-enables admission (CV-04-F).
+validates complete row/event correspondence and only then re-enables admission (CV-04-G).
 It never resets shared history or guesses a missing completion verdict.
 
 Every Git publication, canonical memory sync and board transition enters the single

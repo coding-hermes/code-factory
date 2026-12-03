@@ -837,7 +837,7 @@ Unknown children remain cancel_requested/quarantined, never completed/cancelled.
 A revision conflict returns CANCEL_CONFLICT without changing state. Repeating the
 same idempotency key/input replays the original receipt; after terminal cancellation
 it returns the terminal receipt with duplicate=true. Different input under that key
-returns IDEMPOTENCY_CONFLICT. A foreman may stop its round for deadline/budget without
+returns IDEMPOTENCY_KEY_REUSED. A foreman may stop its round for deadline/budget without
 cancelling the initiative.
 
 `project-acceptance.v1` contains project_id, initiative_id, initiative_revision,

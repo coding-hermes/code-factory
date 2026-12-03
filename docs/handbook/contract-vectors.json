@@ -515,8 +515,8 @@
       "id": "CV-04-B",
       "kind": "negative",
       "name": "stale board revision loses before launch",
-      "base": "CV-04-A",
-      "base_field": "claim_request_canonical_json",
+      "base": "CV-04-D",
+      "base_field": "canonical_json",
       "mutate": {
         "/claims/0/expected_revision": 0
       },
@@ -788,6 +788,466 @@
       "name": "atomic three-task group claim",
       "canonical_json": "{\"board_id\":\"board-main\",\"board_revision\":\"1111111111111111111111111111111111111111\",\"claims\":[{\"claim_generation\":0,\"created_seq\":11,\"expected_revision\":1,\"expected_status\":\"pending\",\"task_id\":\"T1\"},{\"claim_generation\":0,\"created_seq\":12,\"expected_revision\":1,\"expected_status\":\"pending\",\"task_id\":\"T2\"},{\"claim_generation\":0,\"created_seq\":13,\"expected_revision\":1,\"expected_status\":\"pending\",\"task_id\":\"T3\"}],\"evidence_refs\":[],\"idempotency_key\":\"wave-1-key\",\"lease_expires_at\":\"2026-11-11T19:03:00Z\",\"operation_id\":\"op-wave-1\",\"ordering\":\"created_seq ASC, id ASC; dependencies must be settled; correction retains its original worker\",\"owner_fence\":{\"authority_id\":\"auth-1\",\"epoch\":7,\"owner_id\":\"manager-1\",\"project_id\":\"code-factory\"},\"project_id\":\"code-factory\",\"schema_version\":\"cf.board-group-claim.v1\",\"transition\":\"claim\"}",
       "canonical_sha256": "42d3c3cc656afe9b88a9ed199bcc6d31cea06bbda1cfd89a6ffcbde9bf2cf738",
+          "fixture_encoding": "Each row and event is RFC 8785 canonical JSON plus LF, in array order; whole-file digests cover prior images followed by appended images. The prior Git OID is a fixture, not a computed Git object.",
+        "prior_rows": [
+          {
+            "acceptance_criteria": [
+              {
+                "argv": [
+                  "verify",
+                  "--fixture"
+                ],
+                "cwd": ".",
+                "description": "The admitted change is verified.",
+                "expected_exit": 0,
+                "id": "AC-1",
+                "oracle_digest": "fc360a2ecbbd5eec0f5748b31a5ae732497b5c2ee81ebce4feee6a15acbd7eb8",
+                "timeout_s": 60,
+                "schema_version": "cf.criterion.v1"
+              }
+            ],
+            "cancel_request": null,
+            "claim": null,
+            "completion": null,
+            "complexity": 3,
+            "created_at": "2026-11-11T18:00:00Z",
+            "created_seq": 11,
+            "deferral": null,
+            "depends_on": [],
+            "fixture": false,
+            "id": "T1",
+            "initiative_id": "initiative-1",
+            "kind": "task",
+            "operation_id": "create-t1",
+            "paths": [
+              "task1"
+            ],
+            "reasoning": "A complete vector is required before implementation.",
+            "resources": [],
+            "revision": 1,
+            "schema_version": "cf.board-task.v1",
+            "status": "pending",
+            "title": "Task 1",
+            "updated_at": "2026-11-11T18:00:00Z"
+          },
+          {
+            "acceptance_criteria": [
+              {
+                "argv": [
+                  "verify",
+                  "--fixture"
+                ],
+                "cwd": ".",
+                "description": "The admitted change is verified.",
+                "expected_exit": 0,
+                "id": "AC-1",
+                "oracle_digest": "fc360a2ecbbd5eec0f5748b31a5ae732497b5c2ee81ebce4feee6a15acbd7eb8",
+                "timeout_s": 60,
+                "schema_version": "cf.criterion.v1"
+              }
+            ],
+            "cancel_request": null,
+            "claim": null,
+            "completion": null,
+            "complexity": 3,
+            "created_at": "2026-11-11T18:00:00Z",
+            "created_seq": 12,
+            "deferral": null,
+            "depends_on": [],
+            "fixture": false,
+            "id": "T2",
+            "initiative_id": "initiative-1",
+            "kind": "task",
+            "operation_id": "create-t2",
+            "paths": [
+              "task2"
+            ],
+            "reasoning": "A complete vector is required before implementation.",
+            "resources": [],
+            "revision": 1,
+            "schema_version": "cf.board-task.v1",
+            "status": "pending",
+            "title": "Task 2",
+            "updated_at": "2026-11-11T18:00:00Z"
+          },
+          {
+            "acceptance_criteria": [
+              {
+                "argv": [
+                  "verify",
+                  "--fixture"
+                ],
+                "cwd": ".",
+                "description": "The admitted change is verified.",
+                "expected_exit": 0,
+                "id": "AC-1",
+                "oracle_digest": "fc360a2ecbbd5eec0f5748b31a5ae732497b5c2ee81ebce4feee6a15acbd7eb8",
+                "timeout_s": 60,
+                "schema_version": "cf.criterion.v1"
+              }
+            ],
+            "cancel_request": null,
+            "claim": null,
+            "completion": null,
+            "complexity": 3,
+            "created_at": "2026-11-11T18:00:00Z",
+            "created_seq": 13,
+            "deferral": null,
+            "depends_on": [],
+            "fixture": false,
+            "id": "T3",
+            "initiative_id": "initiative-1",
+            "kind": "task",
+            "operation_id": "create-t3",
+            "paths": [
+              "task3"
+            ],
+            "reasoning": "A complete vector is required before implementation.",
+            "resources": [],
+            "revision": 1,
+            "schema_version": "cf.board-task.v1",
+            "status": "pending",
+            "title": "Task 3",
+            "updated_at": "2026-11-11T18:00:00Z"
+          }
+        ],
+        "prior_events": [
+          {
+            "schema_version": "cf.board-event.v1",
+            "event_id": "event-t1-1",
+            "operation_id": "create-t1",
+            "subject_kind": "task",
+            "subject_id": "T1",
+            "expected_revision": 0,
+            "new_revision": 1,
+            "actor": "broker",
+            "type": "create",
+            "row_digest": "791b41619bbfd3551dab26e638cf1b10478192435bdee0bf023cb505860d932b",
+            "occurred_at": "2026-11-11T18:00:00Z",
+            "evidence_refs": []
+          },
+          {
+            "schema_version": "cf.board-event.v1",
+            "event_id": "event-t2-1",
+            "operation_id": "create-t2",
+            "subject_kind": "task",
+            "subject_id": "T2",
+            "expected_revision": 0,
+            "new_revision": 1,
+            "actor": "broker",
+            "type": "create",
+            "row_digest": "467cca116006b3eeb42aefeba3778b2690e3756d45b36aa71a55416b0a227204",
+            "occurred_at": "2026-11-11T18:00:00Z",
+            "evidence_refs": []
+          },
+          {
+            "schema_version": "cf.board-event.v1",
+            "event_id": "event-t3-1",
+            "operation_id": "create-t3",
+            "subject_kind": "task",
+            "subject_id": "T3",
+            "expected_revision": 0,
+            "new_revision": 1,
+            "actor": "broker",
+            "type": "create",
+            "row_digest": "3f45d207ce8008bed900fc0127739065a444ea5aa383c4ffa74226ef8e355c12",
+            "occurred_at": "2026-11-11T18:00:00Z",
+            "evidence_refs": []
+          }
+        ],
+        "wave_plan_digest_input": {
+          "tasks": [
+            {
+              "task_id": "T1",
+              "created_seq": 11
+            },
+            {
+              "task_id": "T2",
+              "created_seq": 12
+            },
+            {
+              "task_id": "T3",
+              "created_seq": 13
+            }
+          ],
+          "paths": [
+            "task1",
+            "task2",
+            "task3"
+          ],
+          "resources": [],
+          "board_revision": "1111111111111111111111111111111111111111",
+          "admission_epoch": 7
+        },
+        "expected_rows": [
+          {
+            "acceptance_criteria": [
+              {
+                "argv": [
+                  "verify",
+                  "--fixture"
+                ],
+                "cwd": ".",
+                "description": "The admitted change is verified.",
+                "expected_exit": 0,
+                "id": "AC-1",
+                "oracle_digest": "fc360a2ecbbd5eec0f5748b31a5ae732497b5c2ee81ebce4feee6a15acbd7eb8",
+                "timeout_s": 60,
+                "schema_version": "cf.criterion.v1"
+              }
+            ],
+            "cancel_request": null,
+            "claim": {
+              "claim_id": "claim-t1-1",
+              "claimant_id": "worker-1",
+              "claim_generation": 1,
+              "lease_expires_at": "2026-11-11T19:03:00Z",
+              "owner_fence": {
+                "authority_id": "auth-1",
+                "epoch": 7,
+                "owner_id": "manager-1",
+                "project_id": "code-factory"
+              }
+            },
+            "completion": null,
+            "complexity": 3,
+            "created_at": "2026-11-11T18:00:00Z",
+            "created_seq": 11,
+            "deferral": null,
+            "depends_on": [],
+            "fixture": false,
+            "id": "T1",
+            "initiative_id": "initiative-1",
+            "kind": "task",
+            "operation_id": "op-wave-1",
+            "paths": [
+              "task1"
+            ],
+            "reasoning": "A complete vector is required before implementation.",
+            "resources": [],
+            "revision": 2,
+            "schema_version": "cf.board-task.v1",
+            "status": "in_progress",
+            "title": "Task 1",
+            "updated_at": "2026-11-11T19:01:00Z"
+          },
+          {
+            "acceptance_criteria": [
+              {
+                "argv": [
+                  "verify",
+                  "--fixture"
+                ],
+                "cwd": ".",
+                "description": "The admitted change is verified.",
+                "expected_exit": 0,
+                "id": "AC-1",
+                "oracle_digest": "fc360a2ecbbd5eec0f5748b31a5ae732497b5c2ee81ebce4feee6a15acbd7eb8",
+                "timeout_s": 60,
+                "schema_version": "cf.criterion.v1"
+              }
+            ],
+            "cancel_request": null,
+            "claim": {
+              "claim_id": "claim-t2-1",
+              "claimant_id": "worker-2",
+              "claim_generation": 1,
+              "lease_expires_at": "2026-11-11T19:03:00Z",
+              "owner_fence": {
+                "authority_id": "auth-1",
+                "epoch": 7,
+                "owner_id": "manager-1",
+                "project_id": "code-factory"
+              }
+            },
+            "completion": null,
+            "complexity": 3,
+            "created_at": "2026-11-11T18:00:00Z",
+            "created_seq": 12,
+            "deferral": null,
+            "depends_on": [],
+            "fixture": false,
+            "id": "T2",
+            "initiative_id": "initiative-1",
+            "kind": "task",
+            "operation_id": "op-wave-1",
+            "paths": [
+              "task2"
+            ],
+            "reasoning": "A complete vector is required before implementation.",
+            "resources": [],
+            "revision": 2,
+            "schema_version": "cf.board-task.v1",
+            "status": "in_progress",
+            "title": "Task 2",
+            "updated_at": "2026-11-11T19:01:00Z"
+          },
+          {
+            "acceptance_criteria": [
+              {
+                "argv": [
+                  "verify",
+                  "--fixture"
+                ],
+                "cwd": ".",
+                "description": "The admitted change is verified.",
+                "expected_exit": 0,
+                "id": "AC-1",
+                "oracle_digest": "fc360a2ecbbd5eec0f5748b31a5ae732497b5c2ee81ebce4feee6a15acbd7eb8",
+                "timeout_s": 60,
+                "schema_version": "cf.criterion.v1"
+              }
+            ],
+            "cancel_request": null,
+            "claim": {
+              "claim_id": "claim-t3-1",
+              "claimant_id": "worker-3",
+              "claim_generation": 1,
+              "lease_expires_at": "2026-11-11T19:03:00Z",
+              "owner_fence": {
+                "authority_id": "auth-1",
+                "epoch": 7,
+                "owner_id": "manager-1",
+                "project_id": "code-factory"
+              }
+            },
+            "completion": null,
+            "complexity": 3,
+            "created_at": "2026-11-11T18:00:00Z",
+            "created_seq": 13,
+            "deferral": null,
+            "depends_on": [],
+            "fixture": false,
+            "id": "T3",
+            "initiative_id": "initiative-1",
+            "kind": "task",
+            "operation_id": "op-wave-1",
+            "paths": [
+              "task3"
+            ],
+            "reasoning": "A complete vector is required before implementation.",
+            "resources": [],
+            "revision": 2,
+            "schema_version": "cf.board-task.v1",
+            "status": "in_progress",
+            "title": "Task 3",
+            "updated_at": "2026-11-11T19:01:00Z"
+          }
+        ],
+        "expected_events": [
+          {
+            "schema_version": "cf.board-event.v1",
+            "event_id": "event-t1-2",
+            "operation_id": "op-wave-1",
+            "subject_kind": "task",
+            "subject_id": "T1",
+            "expected_revision": 1,
+            "new_revision": 2,
+            "actor": "broker",
+            "type": "claim",
+            "row_digest": "20f2bcba407e85a14dde7b9f961f9a7fee47cf6b46f77ee548c894eacda65461",
+            "occurred_at": "2026-11-11T19:01:00Z",
+            "evidence_refs": []
+          },
+          {
+            "schema_version": "cf.board-event.v1",
+            "event_id": "event-t2-2",
+            "operation_id": "op-wave-1",
+            "subject_kind": "task",
+            "subject_id": "T2",
+            "expected_revision": 1,
+            "new_revision": 2,
+            "actor": "broker",
+            "type": "claim",
+            "row_digest": "3290ec806da27046af7fcbf664eb076170760b18385dcc61accc8e6aa27437ee",
+            "occurred_at": "2026-11-11T19:01:00Z",
+            "evidence_refs": []
+          },
+          {
+            "schema_version": "cf.board-event.v1",
+            "event_id": "event-t3-2",
+            "operation_id": "op-wave-1",
+            "subject_kind": "task",
+            "subject_id": "T3",
+            "expected_revision": 1,
+            "new_revision": 2,
+            "actor": "broker",
+            "type": "claim",
+            "row_digest": "04e92520345ab18f74c264e3c26094b166a120353eafde2e22f8ebe50341b4c3",
+            "occurred_at": "2026-11-11T19:01:00Z",
+            "evidence_refs": []
+          }
+        ],
+        "expected_marker": {
+          "schema_version": "board-transaction.v1",
+          "operation_id": "op-wave-1",
+          "project_id": "code-factory",
+          "board_id": "board-main",
+          "transition": "claim",
+          "claim_group_id": "group-1",
+          "group_claim": [
+            {
+              "task_id": "T1",
+              "claim_id": "claim-t1-1",
+              "claim_generation": 1,
+              "new_revision": 2,
+              "row_digest": "20f2bcba407e85a14dde7b9f961f9a7fee47cf6b46f77ee548c894eacda65461",
+              "event_digest": "6caeb07bc0a89bf0ec62d2e08a26ec7033d269947f72744a8559d930516d113d"
+            },
+            {
+              "task_id": "T2",
+              "claim_id": "claim-t2-1",
+              "claim_generation": 1,
+              "new_revision": 2,
+              "row_digest": "3290ec806da27046af7fcbf664eb076170760b18385dcc61accc8e6aa27437ee",
+              "event_digest": "a47ede67cfd4616fc330eb8adedc787a8a95fda672dacd199debb496ed2a6350"
+            },
+            {
+              "task_id": "T3",
+              "claim_id": "claim-t3-1",
+              "claim_generation": 1,
+              "new_revision": 2,
+              "row_digest": "04e92520345ab18f74c264e3c26094b166a120353eafde2e22f8ebe50341b4c3",
+              "event_digest": "3c2a0a4af85dfc688ee0704e6689ba65f12d011256b399667f711ce4a7db0972"
+            }
+          ],
+          "wave_plan_digest": "5dff56c3916c11b1b049182d4a9f1aa4377c7cf603d8a5bbf58d269ff32a89ff",
+          "tasks_digest": "5ce702bc7845d120f39bfff057ec47376515f01aa09ec259e3b8216ead565957",
+          "events_digest": "9a62edd0814408fd037014f73fe62fc181c2321e613adac161d2668141f0b0ca"
+        },
+        "expected_readback": {
+          "operation_id": "op-wave-1",
+          "claim_group_id": "group-1",
+          "board_revision": "2222222222222222222222222222222222222222",
+          "lease_expires_at": "2026-11-11T19:03:00Z",
+          "duplicate": false,
+          "members": [
+            {
+              "task_id": "T1",
+              "claim_id": "claim-t1-1",
+              "claim_generation": 1,
+              "new_revision": 2,
+              "row_digest": "20f2bcba407e85a14dde7b9f961f9a7fee47cf6b46f77ee548c894eacda65461",
+              "event_digest": "6caeb07bc0a89bf0ec62d2e08a26ec7033d269947f72744a8559d930516d113d"
+            },
+            {
+              "task_id": "T2",
+              "claim_id": "claim-t2-1",
+              "claim_generation": 1,
+              "new_revision": 2,
+              "row_digest": "3290ec806da27046af7fcbf664eb076170760b18385dcc61accc8e6aa27437ee",
+              "event_digest": "a47ede67cfd4616fc330eb8adedc787a8a95fda672dacd199debb496ed2a6350"
+            },
+            {
+              "task_id": "T3",
+              "claim_id": "claim-t3-1",
+              "claim_generation": 1,
+              "new_revision": 2,
+              "row_digest": "04e92520345ab18f74c264e3c26094b166a120353eafde2e22f8ebe50341b4c3",
+              "event_digest": "3c2a0a4af85dfc688ee0704e6689ba65f12d011256b399667f711ce4a7db0972"
+            }
+          ]
+        },
       "expected": {
         "claimed": [
           "T1",
@@ -799,6 +1259,35 @@
       }
     },
     {
+      "id": "CV-04-G",
+      "domain": "board",
+      "static_controls": ["SC-04"],
+      "kind": "fault",
+      "name": "published partial group requires repair before admission",
+      "base": "CV-04-D",
+      "fault": "Publish the CV-04-D candidate with the T2 claim event omitted while retaining its marker and all rows.",
+      "expected_before_repair": {
+        "error": "PARTIAL_WRITE",
+        "read_status": "UNAVAILABLE",
+        "journal": "REPAIR_REQUIRED",
+        "eligible": [],
+        "native_start": false
+      },
+      "repair": {
+        "owner": "manager board adapter",
+        "preserve_bad_commit_as_evidence": true,
+        "source": "last verified parent of bad commit",
+        "publication": "append corrective commit without resetting shared history",
+        "validate": "complete reducer, row/event correspondence and marker digests",
+        "admission": "enable only after successful corrective readback and validation"
+      },
+      "expected_after_repair": {
+        "read_status": "available",
+        "claimed": [],
+        "native_start": false
+      }
+    },
+    {
       "id": "CV-04-E",
       "domain": "board",
       "static_controls": [
@@ -807,6 +1296,7 @@
       "kind": "negative",
       "name": "conflicting subset loses without partial launch",
       "base": "CV-04-D",
+      "base_field": "canonical_json",
       "mutate": {
         "/claims/1/expected_revision": 0
       },
@@ -3647,7 +4137,8 @@
         "CV-04-C",
         "CV-04-D",
         "CV-04-E",
-        "CV-04-F"
+        "CV-04-F",
+        "CV-04-G"
       ],
       "status": "pass"
     },
