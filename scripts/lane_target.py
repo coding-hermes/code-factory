@@ -553,8 +553,8 @@ def scan(
             entry = rows[idx]
             if entry.get("ok"):
                 entry["ok"] = False
-                entry["error"] = reason
                 bad += 1
+            entry["error"] = reason
     return {
         "file": projects_jsonl,
         "rows": rows,

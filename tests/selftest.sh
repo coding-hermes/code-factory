@@ -1128,8 +1128,9 @@ git init -q -b main "$tmpd/repo-b"
 git -C "$tmpd/repo-b" -c user.email=fixture@example.invalid -c user.name=fixture \
   commit -qm fixture --allow-empty
 git -C "$tmpd/repo-b" remote add origin https://example.invalid/o/r.git
+ln -s "$tmpd/repo-a" "$tmpd/repo-alias"
 printf '%s\n' "{\"name\":\"cf148-a\",\"workdir\":\"$tmpd/repo-a\"}" \
-  "{\"name\":\"cf148-b\",\"workdir\":\"$tmpd/repo-a\"}" > "$tmpd/shared.jsonl"
+  "{\"name\":\"cf148-b\",\"workdir\":\"$tmpd/repo-alias\"}" > "$tmpd/shared.jsonl"
 printf '%s\n' "{\"name\":\"cf148-a\",\"workdir\":\"$tmpd/repo-a\"}" \
   "{\"name\":\"cf148-b\",\"workdir\":\"$tmpd/repo-b\"}" > "$tmpd/distinct.jsonl"
 shared_out=$(python3 -B "$HERE/scripts/lane_target.py" scan "$tmpd/shared.jsonl" 2>&1); shared_rc=$?
