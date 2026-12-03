@@ -39,7 +39,9 @@ the board at `3d1b642` on 2026-11-08: `CF-211` closed the producer leg; `CF-150`
    staging failure — `CF-292` is also `complete` (board `commit_hash` `ee13de4`, an ancestor of
    `origin/main`: presence is now the indented/blank/comment run after `dashboard:` with the
    direct-child rule, pinned by `tests/test_node_gateway_auth.py`), so the surviving auth-gate
-   defects are `CF-193` and `CF-194`, both pending, plus the three residual shapes `CF-395` names.)
+   defect is `CF-194`, still pending; `CF-193` is `complete` (the gate now models flow
+   sequences, block scalars and nested or key-indent block sequences — fix `b982803f`, closed at
+   `b82de3a5`) and `CF-395` is `complete`.)
    The node environment is **declared**, not hand-edited: `NODE_ENV_FILE`
    plus `CONFIG_SET_*` name the provider key (by file path), the model pin, the bind and the
    port, and `scripts/node_env.py --apply` writes them before the harness layer starts a
