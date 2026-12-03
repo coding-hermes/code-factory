@@ -8,9 +8,10 @@ scripts and exercised in hermetic tests.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 import re
-from typing import Mapping
+from typing import Mapping, Sequence
 
 PRIMARY_CADENCE_S = 1800
 FAILURE_BACKOFF_BASE_S = 300
@@ -91,6 +92,86 @@ def bounded_failure_delay(failures: int) -> int:
     return min(FAILURE_BACKOFF_MAX_S, FAILURE_BACKOFF_BASE_S * (2 ** (failures - 1)))
 
 
+# One incident may contain retries for at most an hour from its first failure.
+INCIDENT_SPAN_S = 3600
+
+
+@dataclass(frozen=True)
+class WindowDecision:
+    attempts: int
+    failures: int
+    incidents: int
+    dominant_error: str | None
+    dominant_share: float  # fraction of all attempts, including successes
+    raw_failure_rate: float
+    incident_rate: float
+    disable: bool
+    single_cause_burst: bool
+
+    @property
+    def event(self) -> str:
+        action = "auto-disable" if self.disable else "failure-window"
+        return (
+            f"{action}: dominant_error={self.dominant_error!r} "
+            f"share={self.dominant_share:.4f} "
+            f"incidents={self.incidents}/{self.attempts}"
+        )
+
+
+def classify_failure_window(
+    attempts: Sequence[tuple[int, str | None]],
+    threshold: float,
+) -> WindowDecision:
+    """Classify a caller-supplied window; None means success, strings are classes.
+
+    Timestamps are seconds. Same-class retries within an hour of the first
+    failure form one incident; after that they form a new incident. The caller
+    owns window selection and must provide stable, nonempty error class strings.
+    Threshold comparison is inclusive and rates use all attempts as denominator.
+    """
+    if (
+        isinstance(threshold, bool)
+        or not isinstance(threshold, (int, float))
+        or not 0 < threshold <= 1
+    ):
+        raise CooldownPolicyError(f"invalid failure threshold: {threshold!r}")
+    for timestamp, error in attempts:
+        if type(timestamp) is not int or timestamp < 0:
+            raise CooldownPolicyError(f"invalid attempt timestamp: {timestamp!r}")
+        if error is not None and (not isinstance(error, str) or not error.strip()):
+            raise CooldownPolicyError(f"invalid error class: {error!r}")
+    ordered = sorted(attempts, key=lambda item: item[0])
+    counts = Counter(error for _, error in ordered if error is not None)
+    starts: dict[str, int] = {}
+    incidents = 0
+    for timestamp, error in ordered:
+        if error is not None and (
+            error not in starts or timestamp - starts[error] > INCIDENT_SPAN_S
+        ):
+            incidents += 1
+            starts[error] = timestamp
+    total = len(ordered)
+    failures = sum(counts.values())
+    dominant = (
+        min(counts, key=lambda error: (-counts[error], error)) if counts else None
+    )
+    share = counts[dominant] / total if dominant is not None else 0.0
+    raw_rate = failures / total if total else 0.0
+    incident_rate = incidents / total if total else 0.0
+    burst = bool(total and raw_rate >= threshold and incidents == 1 and failures > 1)
+    return WindowDecision(
+        total,
+        failures,
+        incidents,
+        dominant,
+        share,
+        raw_rate,
+        incident_rate,
+        bool(total and incident_rate >= threshold),
+        burst,
+    )
+
+
 @dataclass
 class FailureBackoff:
     """Small state machine used by admission callers to pace repeated failures.
@@ -102,6 +183,23 @@ class FailureBackoff:
     consecutive_failures: int = 0
     blocked_until_s: int = 0
     cause_cleared_at_s: int | None = None
+
+    def assess_window(
+        self,
+        attempts: Sequence[tuple[int, str | None]],
+        threshold: float,
+        now_s: int,
+    ) -> WindowDecision:
+        """Apply the window decision to this local admission backoff.
+
+        The external daemon must persist and enforce its own disable state.
+        """
+        if type(now_s) is not int or now_s < 0:
+            raise CooldownPolicyError(f"invalid assessment timestamp: {now_s!r}")
+        decision = classify_failure_window(attempts, threshold)
+        if decision.disable or decision.single_cause_burst:
+            self.record_failure(now_s)
+        return decision
 
     def record_failure(self, now_s: int) -> int:
         if type(now_s) is not int or now_s < 0:

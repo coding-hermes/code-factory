@@ -109,6 +109,43 @@ def test_three_failures_clear_within_bound() -> None:
     assert backoff.consecutive_failures == 0
     assert backoff.eligible(10)
 
+    # Observed 82 GUARD_BLOCKED refusals across 48 minutes, in a 93-run
+    # window reporting 84 failures. The other two failure classes were not
+    # recorded: model them as the same cause only for this controlled fixture.
+    burst = [(i * 2880 // 81, "GUARD_BLOCKED") for i in range(82)]
+    burst += [(2880, "GUARD_BLOCKED")] * 2 + [(2880, None)] * 9
+    backoff = cooldown_policy.FailureBackoff()
+    decision = backoff.assess_window(burst, threshold=0.9, now_s=2880)
+    assert decision.raw_failure_rate == 84 / 93
+    assert decision.incidents == 1 and decision.single_cause_burst
+    assert not decision.disable and not backoff.eligible(2880)
+    assert "GUARD_BLOCKED" in decision.event and "share=0.9032" in decision.event
+    assert backoff.clear_cause(2881) == 2881
+    assert backoff.eligible(2881)
+
+    # Independent failures still trigger disabling and identify the dominant
+    # error as a share of the entire window, not only failed attempts.
+    mixed = [(i, f"ERROR_{i}") for i in range(8)] + [(9, None)]
+    decision = backoff.assess_window(mixed, threshold=0.8, now_s=3000)
+    assert decision.disable and decision.incidents == 8
+    assert "ERROR_0" in decision.event and "share=0.1111" in decision.event
+    assert not backoff.eligible(3000)
+
+    classify = cooldown_policy.classify_failure_window
+    assert not classify([], 0.9).disable
+    assert classify([(0, "X"), (3600, "X")], 1).incidents == 1
+    assert classify([(0, "X"), (3601, "X")], 1).disable
+    assert classify([(0, "X"), (1, None)], 0.5).disable
+    assert classify([(0, None)], 0.5).dominant_error is None
+    for attempts, threshold in [
+        ([(0, "")], 0.5),
+        ([(True, "X")], 0.5),
+        ([], 0),
+        ([], float("nan")),
+    ]:
+        with pytest.raises(cooldown_policy.CooldownPolicyError):
+            classify(attempts, threshold)
+
 
 def test_role_for_lane_refuses_unsafe_and_unknown_names() -> None:
     for name in ("../code-factory", "code-factory/qa", "not-code-factory"):
