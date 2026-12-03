@@ -14,7 +14,9 @@ Usage
         Read-only: mints a token in memory, writes nothing.
   github-app-token.py --out PATH [--if-older SECONDS]
         Mint and write the token to PATH at mode 600. --if-older makes it a no-op while the
-        existing file is younger than SECONDS (the refresh timer uses this).
+        existing file is younger than SECONDS (the refresh timer uses this). The credential is
+        validated first, so a missing or loose private key FAILs instead of hiding behind a
+        young file (CF-562).
 
 Inputs come from an env file (default ~/.config/code-factory/github-app.env) holding
 pointers, never secrets:
@@ -594,6 +596,17 @@ def cmd_out(args):
         args.out or vals.get("GITHUB_APP_TOKEN_FILE") or DEFAULT_TOKEN_FILE
     )
 
+    # CF-562: validate the credential BEFORE the --if-older skip. A young
+    # destination file says nothing about whether this host can still mint: a key
+    # that is absent, loose or unparseable used to report "SKIP — nothing to do"
+    # and exit 0, so a host with no usable key reported a healthy token.
+    key_problem, key = check_key_file(vals)
+    if key_problem:
+        fail(*key_problem)
+        say("")
+        say("GITHUB APP TOKEN: FAIL (1) — nothing written")
+        return 1
+
     if args.if_older and os.path.isfile(out):
         age = time.time() - os.path.getmtime(out)
         if age < args.if_older:
@@ -604,12 +617,6 @@ def cmd_out(args):
             say("GITHUB APP TOKEN: SKIP — nothing to do")
             return 0
 
-    key_problem, key = check_key_file(vals)
-    if key_problem:
-        fail(*key_problem)
-        say("")
-        say("GITHUB APP TOKEN: FAIL (1) — nothing written")
-        return 1
     status, payload, problem = mint(vals, key, args.api_base)
     if problem:
         fail(*problem)

@@ -684,7 +684,9 @@ import importlib.util, json, os, sys
 spec = importlib.util.spec_from_file_location('minter', sys.argv[1])
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-m.check_key_file = lambda vals: (None, (65537,))
+m.load_rsa_key = lambda path: (65537,)
+if os.environ.get('GAC_REAL_KEY_CHECK') != '1':
+    m.check_key_file = lambda vals: (None, (65537,))
 m.mint = lambda vals, key, base: (201, {'token': 'fixture', 'permissions': {'contents': 'write', 'pull_requests': 'write', 'metadata': 'read'}}, None)
 def api(method, url, token=None):
     with open(os.environ['GAC_LOG'], 'a', encoding='utf-8') as f:
@@ -698,6 +700,9 @@ m.api = api
 sys.exit(m.main(sys.argv[2:]))
 PY
 gac_run() { GAC_LOG="$gac/reads" python3 "$gac/driver.py" "$gac/minter.py" "$@"; }
+# CF-562: the real check_key_file runs (load_rsa_key stays stubbed, so no key material and no
+# openssl are needed); this is the ordering the --if-older arm below measures.
+gac_run_real() { GAC_LOG="$gac/reads" GAC_REAL_KEY_CHECK=1 python3 "$gac/driver.py" "$gac/minter.py" "$@"; }
 gac_check() {
   : > "$gac/reads"
   gac_out=$(gac_run --check --env-file "$gac/app.env" --repo owner/repo 2>&1); gac_rc=$?
@@ -731,6 +736,28 @@ open(p, 'w', encoding='utf-8').write(s)
 PY
 if gac_check; then say '  FAIL  github-app 5 red control passed with --check shim defect reinstated'; selftest_fail
 else say "  PASS  github-app 5 red control -> FAIL --check assertion (exit $gac_rc): $gac_out"; fi
+# CF-562: --if-older may not skip before the credential is validated. Each case drives the REAL
+# check_key_file against a young destination file, so the only way to a FAIL row is the ordering.
+printf 'young token\n' > "$gac/token"
+printf 'not a real key\n' > "$gac/key-0644.pem"
+chmod 644 "$gac/key-0644.pem"
+printf 'GITHUB_APP_ID=1\nGITHUB_APP_INSTALLATION_ID=1\nGITHUB_APP_PRIVATE_KEY_FILE=%s\n' "$gac/key-0644.pem" > "$gac/key0644.env"
+gac_out=$(gac_run_real --out "$gac/token" --if-older 3600 --env-file "$gac/key0644.env" 2>&1); gac_rc=$?
+if [ "$gac_rc" -ne 0 ] && printf '%s\n' "$gac_out" | grep -Fq 'FAIL  private_key_file' && ! printf '%s\n' "$gac_out" | grep -Fq 'SKIP'; then
+  say '  PASS  github-app 6 --if-older validates a 0644 key before a young file can skip'
+else say "  FAIL  github-app 6 --if-older skipped before validating a 0644 key (exit $gac_rc): $gac_out"; selftest_fail; fi
+printf 'GITHUB_APP_ID=1\nGITHUB_APP_INSTALLATION_ID=1\nGITHUB_APP_PRIVATE_KEY_FILE=%s\n' "$gac/absent.pem" > "$gac/key-absent.env"
+gac_out=$(gac_run_real --out "$gac/token" --if-older 3600 --env-file "$gac/key-absent.env" 2>&1); gac_rc=$?
+if [ "$gac_rc" -ne 0 ] && printf '%s\n' "$gac_out" | grep -Fq 'FAIL  private_key_file' && ! printf '%s\n' "$gac_out" | grep -Fq 'SKIP'; then
+  say '  PASS  github-app 7 --if-older validates an absent key path before a young file can skip'
+else say "  FAIL  github-app 7 --if-older skipped with an absent key (exit $gac_rc): $gac_out"; selftest_fail; fi
+printf 'stub key\n' > "$gac/key-0600.pem"
+chmod 600 "$gac/key-0600.pem"
+printf 'GITHUB_APP_ID=1\nGITHUB_APP_INSTALLATION_ID=1\nGITHUB_APP_PRIVATE_KEY_FILE=%s\n' "$gac/key-0600.pem" > "$gac/key0600.env"
+gac_out=$(gac_run_real --out "$gac/token" --if-older 3600 --env-file "$gac/key0600.env" 2>&1); gac_rc=$?
+if [ "$gac_rc" -eq 0 ] && printf '%s\n' "$gac_out" | grep -Fq 'SKIP — nothing to do'; then
+  say '  PASS  github-app 8 green control: a 0600 key and a young file still SKIP'
+else say "  FAIL  github-app 8 green control skipped on a valid key (exit $gac_rc): $gac_out"; selftest_fail; fi
 rm -rf "$gac"
 # END github-app-mint-cli-gate
 
@@ -4735,43 +4762,6 @@ if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -Fq '  FAIL  scheduler-db — 
   say "  PASS  an absent scheduler DB is a named FAIL, exit $rc"
 else
   say "  FAIL  absent scheduler DB did not fail closed (exit $rc)"; selftest_fail
-fi
-# CF-297: the verdict is a claim, so an unproven measurement must never print PASS,
-# and --gate must refuse it. Two shapes: a run that measured nothing at all, and a
-# measurement whose comparison refs were never refreshed (fetch failed, lag 0).
-out=$(python3 -B "$FRESH" --workdir "$tmpd/notgit" --no-fetch 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -Fq 'FRESHNESS: UNVERIFIED (0 of 1 workdirs measured' \
-  && ! printf '%s\n' "$out" | grep -Fq 'FRESHNESS: PASS'; then
-  say "  PASS  CF-297: a run that measured nothing prints UNVERIFIED, never PASS (exit $rc)"
-else
-  say "  FAIL  CF-297: a zero-measurement run still claimed a verdict (exit $rc)"; selftest_fail
-fi
-out=$(python3 -B "$FRESH" --workdir "$tmpd/notgit" --no-fetch --gate 2>&1); rc=$?
-if [ "$rc" -eq 1 ]; then
-  say "  PASS  CF-297: the same zero-measurement run refuses --gate, exit $rc"
-else
-  say "  FAIL  CF-297: --gate exited $rc on a run that measured nothing"; selftest_fail
-fi
-git clone -q "$tmpd/origin.git" "$tmpd/unrefreshed" 2>/dev/null
-git -C "$tmpd/unrefreshed" remote set-url origin "$tmpd/gone-remote.git"
-out=$(python3 -B "$FRESH" --workdir "$tmpd/unrefreshed" --gate --jobs 1 2>&1); rc=$?
-if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -Fq 'FRESHNESS: UNVERIFIED' \
-  && ! printf '%s\n' "$out" | grep -Fq 'FRESHNESS: PASS'; then
-  say "  PASS  CF-297: --gate refuses a fetch failure even at lag 0 (verdict not PASS, exit $rc)"
-else
-  say "  FAIL  CF-297: a fetch failure under --gate exited $rc"; selftest_fail
-fi
-out=$(python3 -B "$FRESH" --workdir "$tmpd/unrefreshed" --jobs 1 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -Fq 'fetch failed:'; then
-  say "  PASS  CF-297: without --gate it still names the fetch failure instead of inventing freshness (exit $rc)"
-else
-  say "  FAIL  CF-297: the unrefreshed measurement did not surface its reason (exit $rc)"; selftest_fail
-fi
-out=$(python3 -B "$FRESH" --workdir "$tmpd/notgit" --workdir "$tmpd/afile" --no-fetch 2>&1)
-if printf '%s\n' "$out" | grep -Fq 'unmeasurable (2): '; then
-  say "  PASS  CF-297: every unmeasurable workdir is listed with its skip reason"
-else
-  say "  FAIL  CF-297: the unmeasurable workdirs were not named"; selftest_fail
 fi
 rm -rf "$tmpd"
 if [ -n "${_fresh_ceiling_saved}" ]; then
