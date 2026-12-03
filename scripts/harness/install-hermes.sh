@@ -133,9 +133,22 @@ def refuse(reason):
     sys.exit(1)
 
 
-# Deliberately accept a strict YAML subset, identically with or without PyYAML.
-# Unsupported syntax (aliases, tags, flow collections, multiline scalars) refuses.
-# No parser dependency may turn a valid block into an unavailable-parser refusal.
+class Unsupported(ValueError):
+    # A construct the subset does not model. It refuses naming the construct and
+    # the 1-based line carrying it, so a real node config is diagnosable (CF-193).
+    def __init__(self, construct, line):
+        super().__init__(construct)
+        self.construct = construct
+        self.line = line
+
+
+# Deliberately accept a strict YAML subset, identically with or without PyYAML:
+# block mappings, block sequences (nested or at the key's own indent), flow
+# sequences of scalars, block scalars (| and > with chomping/indent indicators)
+# and plain/quoted scalars. Constructs outside the subset refuse naming the
+# construct and its 1-based line; every other structural error refuses as
+# invalid YAML. No parser dependency may turn a valid block into an
+# unavailable-parser refusal.
 
 
 def content(line):
@@ -162,7 +175,63 @@ def content(line):
     return line.rstrip()
 
 
-def scalar(value):
+def split_flow(text):
+    # Top-level comma split of a flow collection body, quote- and depth-aware.
+    parts, part, quote, depth = [], [], None, 0
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if quote == '"' and char == "\\":
+            part.append(text[i:i + 2])
+            i += 2
+            continue
+        if quote == "'" and text[i:i + 2] == "''":
+            part.append("''")
+            i += 2
+            continue
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+            if depth < 0:
+                raise ValueError
+        elif char == "," and depth == 0:
+            parts.append("".join(part).strip())
+            part = []
+            i += 1
+            continue
+        part.append(char)
+        i += 1
+    if quote or depth:
+        raise ValueError
+    parts.append("".join(part).strip())
+    return parts
+
+
+def flow_sequence(value, number):
+    if not value.endswith("]"):
+        raise ValueError
+    body = value[1:-1].strip()
+    if not body:
+        return []
+    items = split_flow(body)
+    if items[-1] == "":
+        items.pop()  # YAML permits a trailing comma.
+    if any(not item for item in items):
+        raise ValueError
+    return [scalar(item, number) for item in items]
+
+
+# | or > with an optional indent indicator and/or chomping indicator, in either order.
+BLOCK_SCALAR_HEADER = re.compile(r"[|>](?:[1-9][-+]?|[-+][1-9]?)?")
+
+
+def scalar(value, number):
     if value.startswith('"'):
         result = json.loads(value)
         if not isinstance(result, str):
@@ -174,10 +243,22 @@ def scalar(value):
         return value[1:-1].replace("''", "'")
     if value == "{}":
         return {}
-    if (value[0] in "[]{}&*!|>@`%"
-            or re.match(r"[-?:](?:\s|$)", value)
-            or re.search(r":(?:\s|$)", value)):
+    if value.startswith("["):
+        return flow_sequence(value, number)
+    if value[0] == "{":
+        raise Unsupported("flow mapping", number)
+    if value[0] in "*&!":
+        raise Unsupported({"*": "alias", "&": "anchor", "!": "tag"}[value[0]], number)
+    if value[0] in "`%@":
+        raise Unsupported("reserved indicator", number)
+    if value[0] in "|>":
+        # A block-scalar header that mapping() did not consume is malformed.
         raise ValueError
+    if re.match(r"[-?](?:\s|$)", value):
+        raise ValueError
+    if re.search(r":(?:\s|$)", value):
+        # `key: a: b` (or an element like it) is a flow mapping, not a scalar.
+        raise Unsupported("flow mapping", number)
     # Plain YAML booleans, nulls, numbers and timestamps are not string scalars.
     if value.lower() in {"null", "~", "true", "false", "yes", "no", "on", "off"}:
         return None
@@ -191,10 +272,47 @@ def scalar(value):
     return value
 
 
+def sequence(lines, index, indent):
+    result = []
+    while index < len(lines):
+        depth, line, number = lines[index]
+        if depth < indent or (depth == indent and not re.match(r"-(?:\s|$)", line)):
+            break
+        if depth != indent or not re.match(r"-(?:\s|$)", line):
+            raise ValueError
+        value = line[1:].strip()
+        index += 1
+        end = index
+        while end < len(lines) and lines[end][0] > indent:
+            end += 1
+        if re.match(r"[A-Za-z_][A-Za-z0-9_.-]*:(?:\s|$)", value):
+            child_indent = indent + 2
+            item_lines = [(child_indent, value, number)] + lines[index:end]
+            item, consumed = mapping(item_lines, 0, child_indent)
+            if consumed != len(item_lines):
+                raise ValueError
+        elif value:
+            if end != index:
+                raise ValueError
+            item = scalar(value, number)
+        elif end != index:
+            if lines[index][1].startswith("- ") or lines[index][1] == "-":
+                item, consumed = sequence(lines, index, lines[index][0])
+            else:
+                item, consumed = mapping(lines, index, lines[index][0])
+            if consumed != end:
+                raise ValueError
+        else:
+            item = None
+        result.append(item)
+        index = end
+    return result, index
+
+
 def mapping(lines, index, indent):
     result = {}
     while index < len(lines):
-        depth, line = lines[index]
+        depth, line, number = lines[index]
         if depth < indent:
             break
         match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_.-]*):(?:\s+(.*))?", line)
@@ -202,14 +320,23 @@ def mapping(lines, index, indent):
             raise ValueError
         key, value = match[1], match[2]
         index += 1
+        if value and BLOCK_SCALAR_HEADER.fullmatch(value):
+            # A block scalar (| or >): its content is the deeper lines that follow
+            # and it can never authorize a bind, but refusing the header made every
+            # config carrying one (a node prompt, a note) report "block absent
+            # (invalid YAML)" and never start a gateway (CF-193).
+            body = []
+            while index < len(lines) and lines[index][0] > indent:
+                body.append(lines[index][1])
+                index += 1
+            result[key] = " ".join(body) if value[0] == ">" else "\n".join(body)
+            continue
         if index < len(lines) and lines[index][0] > indent:
             if value:
                 raise ValueError
             child = lines[index][0]
             if lines[index][1].startswith("- ") or lines[index][1] == "-":
-                result[key] = []
-                while index < len(lines) and lines[index][0] >= child:
-                    index += 1
+                result[key], index = sequence(lines, index, child)
             else:
                 result[key], index = mapping(lines, index, child)
         elif (index < len(lines) and lines[index][0] == indent
@@ -223,16 +350,9 @@ def mapping(lines, index, indent):
             # gateway (measured on cf-node 2026-11-05 against a valid 310-byte config).
             if value:
                 raise ValueError
-            result[key] = []
-            while index < len(lines):
-                depth, item = lines[index]
-                if depth < indent:
-                    break
-                if depth == indent and not (item.startswith("- ") or item == "-"):
-                    break
-                index += 1
+            result[key], index = sequence(lines, index, indent)
         else:
-            result[key] = scalar(value) if value else None
+            result[key] = scalar(value, number) if value else None
     return result, index
 
 
@@ -242,15 +362,29 @@ except (OSError, UnicodeError):
     refuse("block absent (config unreadable)")
 try:
     lines = []
-    for raw in text.splitlines():
+    scalar_indent = None
+    for number, raw in enumerate(text.splitlines(), start=1):
+        depth = len(raw) - len(raw.lstrip(" "))
+        if scalar_indent is not None:
+            if not raw.strip():
+                continue
+            if depth > scalar_indent:
+                lines.append((depth, raw.lstrip(" "), number))
+                continue
+            scalar_indent = None
         if "\t" in raw or any(ord(char) < 32 for char in raw):
             raise ValueError
         line = content(raw)
         if line.strip():
-            lines.append((len(line) - len(line.lstrip(" ")), line.lstrip(" ")))
+            lines.append((depth, line.lstrip(" "), number))
+            header = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*:\s+([|>](?:[1-9][-+]?|[-+][1-9]?)?)", line.lstrip(" "))
+            if header:
+                scalar_indent = depth
     config, end = mapping(lines, 0, 0)
     if end != len(lines):
         raise ValueError
+except Unsupported as unsupported:
+    refuse(f"unsupported construct ({unsupported.construct}) at line {unsupported.line}")
 except (ValueError, RecursionError):
     refuse("block absent (invalid YAML)")
 dashboard = config.get("dashboard") if isinstance(config, dict) else None

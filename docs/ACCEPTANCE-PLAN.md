@@ -181,7 +181,7 @@ lands uncounted (`CF-113`, pending, owns that separate fix).
 | §7b the board gate rejects invalid records with line-numbered FAIL rows | board `CF-088` (the gate must be able to fail on a non-object, duplicate id or bad status) |
 | §8 boardctl fails closed without its dependency | `docs/BOARD.md` entrypoint contract |
 | §9 every prompt the README names exists | README lane tables / the family loaders |
-| §10 Hermes refuses an unsupported Python | `specs/HARNESS.md` install obligation (adapter contract, not harness parity) |
+| §10 Hermes refuses an unsupported Python | `specs/HARNESS.md` install obligation (adapter contract, not harness parity); the public-bind auth fixture also exercises block and flow sequences, block scalars, a no-auth list red control, named line-numbered unsupported constructs, and an always-accept mutation in both interpreter modes (CF-193). These are fixture arms within §10, not additional numbered sections. |
 | §11 lane workdir targets parse and verify | `specs/NODE.md` workdir targets — parsing only, not `CF-112` dispatch |
 | §12 node disk floor resolves from CLI/env/config | `CF-109` (requirement arm — resolution only) and board `CF-082` (a decimal floor is preserved through resolution and admission, with a pre-fix control) |
 | §13 provisioning names its floor and refuses below it | `CF-109` (requirement arm — malformed-value refusal; the below-floor boundary is still untested) |

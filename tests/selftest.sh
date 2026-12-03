@@ -1086,6 +1086,14 @@ configs = {
     "trailing-comments": "dashboard: # comment\n  basic_auth: # comment\n" + auth.replace("\n", " # comment\n"),
     "quoted-hash": f'dashboard:\n  basic_auth:\n    username: "{username} # literal" # comment\n    password: \'{password} # literal\' # comment\n',
     "plain-value": f"dashboard:\n  basic_auth:\n    username: u{username}\n    password: p{password}\n",
+    "block-sequence": "providers:\n  - name: alpha\n" + "dashboard:\n  basic_auth:\n" + auth,
+    "flow-sequence": "tools: [read_file, terminal]\n" + "dashboard:\n  basic_auth:\n" + auth,
+    "block-scalar": "prompt: |\n  hello world\n" + "dashboard:\n  basic_auth:\n" + auth,
+    "list-no-auth": "providers:\n  - name: alpha\ndashboard: {}\n",
+    "unsupported-anchor": "providers: &defaults alpha\n" + "dashboard:\n  basic_auth:\n" + auth,
+    "unsupported-list-tag": "providers:\n  - !custom alpha\n" + "dashboard:\n  basic_auth:\n" + auth,
+    "unsupported-flow-map": "tools: [{name: alpha}]\n" + "dashboard:\n  basic_auth:\n" + auth,
+    "block-scalar-content": "prompt: |\n  # literal comment\n  don't truncate\n" + "dashboard:\n  basic_auth:\n" + auth,
 }
 for name, text in configs.items():
     (root / name).write_text(text)
@@ -1132,6 +1140,10 @@ for name, body in {
   grep -q 'basic_auth:' "$HOME/.hermes/config.yaml"
 }
 ''',
+    "always-accept": '''check_public_bind_auth() {
+  return 0
+}
+''',
     "always-refuse": '''check_public_bind_auth() {
   echo 'block absent'
   return 1
@@ -1161,12 +1173,15 @@ then
     out=$(auth_fixture_run "$arm" 200 "${2:-$HERE/scripts/harness/install-hermes.sh}" 2>&1); rc=$?
     case "$arm" in
       commented) reason=commented ;;
-      block-absent|wrong-key|wrong-indent) reason='block absent' ;;
+      block-absent|wrong-key|wrong-indent|list-no-auth) reason='block absent' ;;
+      unsupported-anchor) reason='unsupported construct (anchor) at line 1' ;;
+      unsupported-list-tag) reason='unsupported construct (tag) at line 2' ;;
+      unsupported-flow-map) reason='unsupported construct (flow mapping) at line 1' ;;
       invalid-yaml|invalid-scalar|duplicate-key|bad-indent|tab-indent) reason='block absent (invalid YAML)' ;;
       *) reason='empty value (username and password must both be non-empty)' ;;
     esac
     case "$arm" in
-      real-value|trailing-comments|quoted-hash|plain-value)
+      real-value|trailing-comments|quoted-hash|plain-value|block-sequence|flow-sequence|block-scalar|block-scalar-content)
         expected='  PASS  gateway_start — /api/status -> 200'
         launch_expected='serve launch reached' ;;
       *)
@@ -1200,12 +1215,14 @@ then
     fi
     for arm in commented empty-value real-value block-absent wrong-key empty-username empty-password \
       missing-password missing-username wrong-indent invalid-yaml invalid-scalar duplicate-key bad-indent tab-indent \
-      non-string trailing-comments quoted-hash plain-value; do
+      non-string trailing-comments quoted-hash plain-value block-sequence flow-sequence block-scalar \
+      block-scalar-content list-no-auth unsupported-anchor unsupported-list-tag unsupported-flow-map; do
       auth_fixture_check "$arm" || selftest_fail
     done
-    for mutation in grep-bypass always-refuse; do
+    for mutation in grep-bypass always-refuse always-accept; do
       arm=commented
       [ "$mutation" != always-refuse ] || arm=real-value
+      [ "$mutation" != always-accept ] || arm=list-no-auth
       if auth_fixture_check "$arm" "$tmpd/$mutation/scripts/harness/install-hermes.sh" >/dev/null; then
         say "  FAIL  CF-071 $auth_mode accepted $mutation mutation"; selftest_fail
       else
