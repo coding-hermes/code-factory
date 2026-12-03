@@ -154,6 +154,9 @@ apply() {
   [ -n "$AUTHOR_NAME" ] && [ -n "$AUTHOR_EMAIL" ] \
     || { bad "identity" "--author-name and --author-email are required on --apply (a node that commits anonymously is worse than one that refuses)"; return 1; }
 
+  [ -f "$REPO/.gitreins/config.yaml" ] \
+    || { bad "config" "$REPO/.gitreins/config.yaml absent — initialize with: (cd \"$REPO\" && gitreins init)"; return 1; }
+
   if inst=$(installed); then ver="${inst% *}"; src="${inst##* }"; else ver=""; src=""; fi
   if [ "$src" = venv ] && [ "$ver" = "$PIN" ]; then
     ok "gitreins" "already at pin $PIN in $VENV (no install)"
@@ -189,9 +192,12 @@ apply() {
   fi
 
   if [ -d "$REPO" ]; then
-    # `gitreins install` skips a repo that already has .gitreins/config.yaml and writes no hook,
-    # so the hook is written here with the ABSOLUTE venv path — the reason DF-011 pins it: a bare
-    # `gitreins` on PATH may be a different version that skips guards.
+    # GitReins 0.17.1 install skips an existing config but still writes pre-commit and pre-push.
+    # We write our own pre-commit with the ABSOLUTE venv path: a bare `gitreins` on PATH may
+    # be a different version that skips guards (DF-011). Init is left to the operator because
+    # it also modifies repo policy and other files, even though 0.17.1 runs it noninteractively.
+    [ -f "$REPO/.gitreins/config.yaml" ] \
+      || { bad "config" "$REPO/.gitreins/config.yaml absent — initialize with: (cd \"$REPO\" && gitreins init)"; return 1; }
     local hook="$REPO/.git/hooks/pre-commit" hookbin
     hookbin=$(hook_gitreins_bin "$hook") || hookbin=""
     if [ -x "$hook" ] && [ -n "$hookbin" ]; then
@@ -205,7 +211,10 @@ apply() {
       # diagnosable; a dead hook fails closed at commit time with no clue where it came from.
       bad "hook" "refusing to write $hook — $VENV/bin/gitreins does not exist or is not executable, so a hook pinned to it would fail every commit"
     else
-      cat > "$hook" <<HOOK
+      local hook_tmp
+      hook_tmp=$(mktemp "${hook}.tmp.XXXXXX") \
+        || { bad "hook" "could not create temporary hook beside $hook"; return 1; }
+      if ! cat > "$hook_tmp" <<HOOK
 #!/usr/bin/env bash
 # GitReins pre-commit hook — runs Tier 1 guards on staged changes.
 # Written by code-factory install-gitreins.sh. The gitreins path is ABSOLUTE on purpose
@@ -218,8 +227,17 @@ cd "\$REPO_ROOT"
 $VENV/bin/gitreins guard --quality-async
 exit \$?
 HOOK
-      chmod +x "$hook" && ok "hook" "written, pinned to $VENV/bin/gitreins" \
-        || bad "hook" "could not write $hook"
+      then
+        rm -f "$hook_tmp"; bad "hook" "could not write $hook"; return 1
+      fi
+      if [ ! -f "$REPO/.gitreins/config.yaml" ]; then
+        rm -f "$hook_tmp"; bad "config" "$REPO/.gitreins/config.yaml absent — initialize with: (cd \"$REPO\" && gitreins init)"; return 1
+      fi
+      if chmod +x "$hook_tmp" && mv -f "$hook_tmp" "$hook"; then
+        ok "hook" "written, pinned to $VENV/bin/gitreins"
+      else
+        rm -f "$hook_tmp"; bad "hook" "could not write $hook"; return 1
+      fi
     fi
   else
     bad "repo" "$REPO is not a directory"
