@@ -43,4 +43,4 @@ sed -n '768,776p' scripts/github-app-token.py
 
 Filed as CF-584 (depends on CF-580). The five corrected locators are a subset of the ~180 stale locators tracked by CF-581 (full re-derivation owed).
 
-ch:trace row=CF-584 spec=docs/handbook/appendices/units/14-scripts-github-app-token-py.md wave=none:serial-tick test=none:doc-audit-no-arm doc=docs/handbook/appendices/units/14-scripts-github-app-token-py.md prompt=none:ephemeral-brief evidence=docs/audits/code-factory-docs-2026-12-04-0037-cf584-locator-fix.md witness=path@origin:scripts/github-app-token.py:768-776 verdict=none:doc-edit commit=none:open memory=/code-factory/tick/docs/2026-12-04-0037
+ch:trace row=CF-584 spec=docs/handbook/appendices/units/14-scripts-github-app-token-py.md wave=none:serial-tick test=none:doc-audit-no-arm doc=docs/handbook/appendices/units/14-scripts-github-app-token-py.md prompt=none:ephemeral-brief evidence=docs/audits/code-factory-docs-2026-12-04-0037-cf584-locator-fix.md witness=path@origin:scripts/github-app-token.py:768-776 verdict=none:doc-edit commit=531f986d memory=/code-factory/tick/docs/2026-12-04-0037
