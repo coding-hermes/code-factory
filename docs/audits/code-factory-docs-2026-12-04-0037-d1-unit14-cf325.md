@@ -140,3 +140,29 @@ citations are NOT re-derived here (see Boundaries).
 ## Markers
 
 ch:trace row=CF-580 spec=docs/handbook/appendices/units/14-scripts-github-app-token-py.md wave=none:serial-tick test=none:doc-audit-no-arm doc=docs/handbook/appendices/units/14-scripts-github-app-token-py.md prompt=none:ephemeral-brief evidence=docs/audits/code-factory-docs-2026-12-04-0037-d1-unit14-cf325.md witness=none:doc-audit-no-external-witness verdict=none:open-finding commit=none:open memory=/code-factory/tick/docs/2026-12-04-0037
+
+## Re-judge round (verdict b9372656, FAIL → fixed)
+
+The first tier-2 judge graded 340773cf and FAILED the row on two present-tense
+leftovers outside the register — the same miss class as the sibling's
+OPERATIONS.md:236:
+
+1. unit :91 — check 23's title still said "Nothing in the repository's gate
+   touches this file" (D-11's premise as a live label). Rewritten: the gate
+   covers the file; the eight github-app arms run from the mint CLI section
+   (grounded in the guard log of the impl commit).
+2. unit :500 — the observable-output table associated
+   `GITHUB APP TOKEN: FAIL (1) — nothing written` with "key or mint failure"
+   only, omitting the write-failure arm the CF-325 wrap added
+   (scripts/github-app-token.py:629-633). Rewritten: key, mint or write
+   failure, citations re-pointed to :607, :624 and :629-633.
+
+While there, check 24 and transcript 20 were re-measured: the documented
+invocation `master_doc_check.py docs/master --only 14- --strict` fails at this
+tree ("no master doc root"); the working form is `--repo .`, and the ledger now
+holds 13 facts (was 10). Both rows and the transcript carry the 2026-12-04
+re-measurement.
+
+Fresh gate after the fixes: `python3 scripts/master_doc_check.py --repo . --only 14- --strict`
+prints `14-scripts-github-app-token-py.md VERIFIED ok`, `13 fact(s) in the
+ledger`, `MASTER-DOC: PASS`, exit 0 (transcript 20 in the unit).

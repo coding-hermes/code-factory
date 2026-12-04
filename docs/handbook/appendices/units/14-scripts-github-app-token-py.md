@@ -4,7 +4,7 @@
 |---|---|
 | Path | `~/code-factory/scripts/github-app-token.py` — 795 lines, four subcommands (`check`, `token`, `manifest`, `jwt`), standard library only [scripts/github-app-token.py:1] [scripts/github-app-token.py:726-761] |
 | Repository | `code-factory` |
-| Revision | `6eea792` — the `origin/main` tip every locator below was measured against (worktree `~/proj-wt-md-14f`, 2026-11-05). Checks 14 and 17, transcripts 13 and 15, and the D-1/D-5/D-10/D-11 register entries were re-measured 2026-12-04 at `2863721f` after `43e5fe40` (CF-325) fixed them; the file's last-touching commit is now `019a6bb4` (2026-12-02, CF-562). Locators outside those sentences still date from `6eea792` and drifted with CF-325/CF-562 — a full re-derivation is owed (CF-581) |
+| Revision | `6eea792` — the `origin/main` tip every locator below was measured against (worktree `~/proj-wt-md-14f`, 2026-11-05). Checks 14 and 17, transcripts 13 and 15, and the D-1/D-5/D-10/D-11 register entries were re-measured 2026-12-04 at `2863721f` after `43e5fe40` (CF-325) fixed them; the first re-judge then found two present-tense leftovers outside the register — check 23's label, the observable-output table's FAIL row — and check 24 with transcript 20 were re-measured with them. The file's last-touching commit is now `019a6bb4` (2026-12-02, CF-562). Locators outside those sentences still date from `6eea792` and drifted with CF-325/CF-562 — a full re-derivation is owed (CF-581) |
 | Status | **VERIFIED — 24 measured checks; no live GitHub credential was minted: all API behaviour was measured against a local stub reached through `--api-base`; eleven defects recorded in §6, of which D-1, D-5 and D-11 are FIXED by `43e5fe40` (CF-325) and D-10 is half-fixed (re-measured 2026-12-04 at `2863721f`) — each register entry says which half still stands** |
 
 ## 1. Purpose and why it matters
@@ -88,8 +88,8 @@ Measured 2026-11-05 from a clean worktree of `6eea792` (`~/proj-wt-md-14f`), Lin
 | 20 | Env vars supply the same values as flags | `GITHUB_APP_ENV_FILE`, `GITHUB_API_BASE`, `GITHUB_APP_REPO` set in the environment [scripts/github-app-token.py:110] [scripts/github-app-token.py:115] [scripts/github-app-token.py:708] | same rows as the flag form | 2026-11-05 | **as specified** — the `GITHUB_APP_REPO` run produced the coverage and repo-read rows without `--repo` |
 | 21 | The manifest subcommand emits a pastable manifest | `manifest` [scripts/github-app-token.py:656-673] | JSON with the three default permissions | 2026-11-05 | **as specified** — `contents: write`, `pull_requests: write`, `metadata: read`, `hook_attributes.active = false` (transcript 18) |
 | 22 | The selftest aid prints claims, never the JWT | `jwt` and `jwt --jwt-out <path>` [scripts/github-app-token.py:676-696] | one JSON line with `claims`, `segments`, `length`; a 600-mode file if asked | 2026-11-05 | **as specified** — `{"claims": {"exp": …, "iat": …, "iss": "123456"}, "length": 447, "segments": 3}`; the optional file is `mode 600 size 448` (transcript 19) |
-| 23 | Nothing in the repository's gate touches this file | `tests/test_github_app_check.py` through `tests/selftest.sh` | at least one leg | 2026-11-13 | **FIXED — CF-319's three local-stub arms run from the selftest and write the audit transcript** |
-| 24 | This document's own gate | `python3 scripts/master_doc_check.py docs/master --only 14- --strict` | `MASTER-DOC: PASS` | 2026-11-05 | **PASS** — `1 module(s): 1 VERIFIED, 0 error(s), 0 warning(s), 10 fact(s) in the ledger`, exit 0 (transcript 20) |
+| 23 | The repository's gate covers this file | the github-app mint CLI section of `tests/selftest.sh` through `tests/selftest.sh` [tests/selftest.sh:677-760] | at least one leg | 2026-12-04 | **as specified — D-11 FIXED by `43e5fe40` (CF-325)**: the selftest runs the eight github-app arms from its mint CLI section (`github-app 1` through `github-app 8`, all PASS in the guard log of this correction's commit) and writes the audit transcript; the three CF-319 local-stub arms still run |
+| 24 | This document's own gate | `python3 scripts/master_doc_check.py --repo . --only 14- --strict` | `MASTER-DOC: PASS` | 2026-12-04 | **PASS** — `1 module(s): 1 VERIFIED, 0 error(s), 0 warning(s), 13 fact(s) in the ledger`, exit 0 (transcript 20). The command changed since the first measurement: the root argument of 2026-11-05 is now `--repo`, and the facts live in the ledger (13 facts, up from 10) |
 
 Transcript 1 — check 1, the bare invocation:
 
@@ -427,13 +427,15 @@ EXIT=0
 mode 600 size 448
 ```
 
-Transcript 20 — check 24, this document's gate:
+Transcript 20 — check 24, this document's gate (re-measured 2026-12-04; the tool's root argument is now `--repo`):
 
 ```
-$ python3 scripts/master_doc_check.py docs/master --only 14- --strict; echo "EXIT=$?"
+$ python3 scripts/master_doc_check.py --repo . --only 14- --strict; echo "EXIT=$?"
 14-scripts-github-app-token-py.md              VERIFIED   ok
 
-1 module(s): 1 VERIFIED, 0 error(s), 0 warning(s), 10 fact(s) in the ledger
+correspondence: 1 citation(s) matched on their paragraph, 0 on a ledger anchor
+
+1 module(s): 1 VERIFIED, 0 error(s), 0 warning(s), 13 fact(s) in the ledger
 MASTER-DOC: PASS
 EXIT=0
 ```
@@ -495,7 +497,7 @@ Every line is a `print` to stdout except `github-app-token: <msg>`, which goes t
 | stdout | `GITHUB APP: FAIL (1) — no token was minted` | the exchange itself failed [scripts/github-app-token.py:452-456] | evidentiary |
 | stdout | `GITHUB APP TOKEN: PASS — minted a 292s token (value never printed)` | the file was written; the number is `expires_at − now`, not a constant [scripts/github-app-token.py:616-619] [scripts/github-app-token.py:623-633] | evidentiary |
 | stdout | `GITHUB APP TOKEN: SKIP — nothing to do` | `--if-older` short-circuit; this literal is what the refresh driver greps for [scripts/github-app-token.py:589] [scripts/github-app-refresh.sh:86-87] | evidentiary |
-| stdout | `GITHUB APP TOKEN: FAIL (1) — nothing written` | key or mint failure on the `token` path [scripts/github-app-token.py:596] [scripts/github-app-token.py:602] | evidentiary |
+| stdout | `GITHUB APP TOKEN: FAIL (1) — nothing written` | key, mint or write failure on the `token` path — the write-failure arm prints the same line since `43e5fe40` (CF-325) [scripts/github-app-token.py:607] [scripts/github-app-token.py:624] [scripts/github-app-token.py:629-633] | evidentiary |
 | stdout | `GITHUB APP TOKEN: FAIL (2) — nothing written` | pointer failures on the `token` path; the count is `len(problems)` [scripts/github-app-token.py:574-577] | descriptive — every pointer-defect case in §3 was run through `check`, not `token` |
 | stdout | `  WARN  %s — %s` | never: `warn()` is defined and never called [scripts/github-app-token.py:78-79] | descriptive, and dead code (D-7) |
 | stderr | `github-app-token: %s` | `usage_error`, which argparse pre-empts for every unknown subcommand [scripts/github-app-token.py:82-84] [scripts/github-app-token.py:760] | descriptive, and unreachable (D-7) |
