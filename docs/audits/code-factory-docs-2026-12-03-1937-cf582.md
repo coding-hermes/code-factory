@@ -49,9 +49,13 @@ Repair: rebuild from the parent `ef455a6e`, append only the `CF-582` row and eve
 `0` malformed lines. Four duplicate event ids (`None`, `336`, `970`, `971`) are inherited
 from the pre-existing ledger and are not removed by this repair.
 
-The PRD status block is re-anchored to `674 task rows, 1198 events` in the follow-up
-commit, naming the repair commit. Before that re-anchor the section-39 snapshot leg is
-expected to remain red, because it grades the published ref.
+The PRD status block is re-anchored to `674 task rows, 1198 events` at repair commit
+`4e91bb91`. The section-39 probe now passes against the published ref:
+
+```text
+measured: ref=origin/main@4e91bb91 rows=674 events=1198 prd_rows=674 prd_events=1198 sections=77 open_blockers=CF-001 CF-002 CF-004 CF-080 CF-110 CF-112 CF-132 CF-136 CF-137 CF-138 CF-139  reverse_table_uncovered=none
+OK: PRD status block, milestone blockers and layer arms agree with published ref origin/main at 4e91bb91
+```
 
 ## Unverified
 
@@ -61,5 +65,6 @@ pre-commit guard did execute the full suite against the repaired board: it repor
 failing arms — section 39 `cf099-drift` (PRD still 673/1197 against the pre-repair
 published ref), the three `cf099-snapshot-*` fixture-premise arms, and section 61
 `publish paths` for this report's absolute host path. The publish-path leak is fixed in
-this file; the four census arms remain red until the follow-up PRD re-anchor is published.
-The full suite is therefore not green at this commit.
+this file and the census arms are repaired by the PRD re-anchor; the direct `cf099`
+probe passes at `4e91bb91` (output above). The full suite was not green at the repair
+commit; this commit's gate is the final full-suite check.
