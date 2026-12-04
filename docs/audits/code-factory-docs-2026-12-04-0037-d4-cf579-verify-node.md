@@ -134,4 +134,4 @@ host-home path, replaced with `<repo-root>`). Guard log:
 
 ## Markers
 
-ch:trace row=CF-579 spec=docs/THREAT-MODEL.md#existing-controls-and-proof-status wave=none:serial-tick test=none:doc-audit-no-arm doc=docs/THREAT-MODEL.md prompt=none:ephemeral-brief evidence=docs/audits/code-factory-docs-2026-12-04-0037-d4-cf579-verify-node.md witness=none:doc-audit-no-external-witness verdict=none:no-judge-run commit=05e80cb64998fde79bf24aa5d0e501a2c9e72b8b memory=/code-factory/tick/docs/2026-12-04-0037
+ch:trace row=CF-579 spec=docs/THREAT-MODEL.md#existing-controls-and-proof-status wave=none:serial-tick test=none:doc-audit-no-arm doc=docs/THREAT-MODEL.md prompt=none:ephemeral-brief evidence=docs/audits/code-factory-docs-2026-12-04-0037-d4-cf579-verify-node.md witness=none:doc-audit-no-external-witness verdict=none:tier2-skipped commit=05e80cb64998fde79bf24aa5d0e501a2c9e72b8b memory=/code-factory/tick/docs/2026-12-04-0037
