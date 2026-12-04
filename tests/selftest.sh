@@ -5793,7 +5793,7 @@ else
 fi
 
 tmpd=$(mktemp -d)
-mkdir -p "$tmpd/repo" "$tmpd/demoB" "$tmpd/demoC" "$tmpd/demoD"
+mkdir -p "$tmpd/repo" "$tmpd/demoB" "$tmpd/demoC" "$tmpd/demoD" "$tmpd/demoE"
 python3 -B - "$tmpd" <<'PY'
 import os, sqlite3, sys
 tmpd = sys.argv[1]
@@ -5824,6 +5824,15 @@ fixtures = {
     "amb.db": [
         ("beta-one", "local:" + os.path.join(tmpd, "demoD"), tmpd, 1, "beta", ""),
         ("gamma-two", "local:" + os.path.join(tmpd, "demoD"), tmpd, 1, "gamma", ""),
+    ],
+    # CF-327 AC2: the full family disagrees on namespace_id, but a scoped
+    # satellite agrees with itself. Before the fix `--project demo-qa` wrote
+    # NAMESPACE=other while the full project wrote the project name demo.
+    "scope.db": [
+        ("demo", repo, os.path.join(tmpd, "repo"), 1, "demo", ""),
+        ("demo-qa", repo, os.path.join(tmpd, "repo"), 1, "other", "demo"),
+        ("demo-docs", repo, os.path.join(tmpd, "repo"), 0, "demo", "demo"),
+        ("other", "local:" + os.path.join(tmpd, "demoE"), tmpd, 1, "other", ""),
     ],
 }
 for leaf, rows in fixtures.items():
@@ -5865,6 +5874,11 @@ else
   say "  FAIL  the generated config was wrong or absent (exit $rc, $keys keys)"; selftest_fail
   printf '%s\n' "$out" | sed 's/^/    | /'
 fi
+
+# A clean snapshot, before any arm mutates the working config: the line-ending
+# arms below compare against these bytes, not against a file healed by an
+# earlier fixture.
+cp "$tmpd/out/demo.conf" "$tmpd/clean.conf"
 
 # the real provisioner must parse it: KEY=VALUE only, no unknown key
 mkdir -p "$tmpd/bin"
@@ -6005,6 +6019,115 @@ else
   say "  FAIL  the preserved-key exemption swallowed an unknown key (exit $rc)"; selftest_fail
   printf '%s\n' "$out" | sed 's/^/    | /'
 fi
+# CF-327 AC2: a selector chooses WHICH configs to emit, never which lanes define
+# a project's namespace. scope.db's family disagrees on namespace_id (demo twice,
+# other once), so the full project falls back to the project name while a scoped
+# satellite used to agree with itself and leak NAMESPACE=other. Every equivalent
+# selector below must therefore emit byte-identical demo.conf bytes.
+gen "$tmpd/scope.db" "$tmpd/scope-project" --project demo >"$tmpd/ac2-project.log" 2>&1; rc_p=$?
+gen "$tmpd/scope.db" "$tmpd/scope-prefix" --prefix demo >"$tmpd/ac2-prefix.log" 2>&1; rc_x=$?
+gen "$tmpd/scope.db" "$tmpd/scope-sat-project" --project demo-qa >"$tmpd/ac2-sat-project.log" 2>&1; rc_sp=$?
+gen "$tmpd/scope.db" "$tmpd/scope-sat-prefix" --prefix demo-qa >"$tmpd/ac2-sat-prefix.log" 2>&1; rc_sx=$?
+if [ "$rc_p" -eq 0 ] && [ "$rc_x" -eq 0 ] && [ "$rc_sp" -eq 0 ] && [ "$rc_sx" -eq 0 ] \
+  && cmp -s "$tmpd/scope-project/demo.conf" "$tmpd/scope-prefix/demo.conf" \
+  && cmp -s "$tmpd/scope-project/demo.conf" "$tmpd/scope-sat-project/demo.conf" \
+  && cmp -s "$tmpd/scope-project/demo.conf" "$tmpd/scope-sat-prefix/demo.conf" \
+  && grep -qx 'NAMESPACE=demo' "$tmpd/scope-project/demo.conf" \
+  && grep -qx 'NAMESPACE=demo' "$tmpd/scope-sat-project/demo.conf"; then
+  say "  PASS  project, prefix and scoped-satellite selectors emit byte-identical NAMESPACE=demo configs"
+else
+  say "  FAIL  equivalent selectors emitted different configs (exits $rc_p/$rc_x/$rc_sp/$rc_sx)"; selftest_fail
+  for f in "$tmpd"/ac2-*.log; do sed 's/^/    | /' "$f"; done
+  [ -f "$tmpd/scope-project/demo.conf" ] && sed 's/^/    | /' "$tmpd/scope-project/demo.conf"
+  [ -f "$tmpd/scope-sat-project/demo.conf" ] && sed 's/^/    | /' "$tmpd/scope-sat-project/demo.conf"
+fi
+
+# Negative control for the arm above: if every project became byte-identical the
+# comparison would be vacuous. `other` is a different clone with a different
+# namespace, so its config must DIFFER from demo's.
+gen "$tmpd/scope.db" "$tmpd/scope-other" --project other >"$tmpd/ac2-other.log" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ -f "$tmpd/scope-other/other.conf" ] \
+  && ! cmp -s "$tmpd/scope-project/demo.conf" "$tmpd/scope-other/other.conf" \
+  && grep -qx 'NAMESPACE=other' "$tmpd/scope-other/other.conf"; then
+  say "  PASS  a different project still emits a different config (negative control, exit $rc)"
+else
+  say "  FAIL  the selector-equivalence arm cannot distinguish two projects (exit $rc)"; selftest_fail
+  sed 's/^/    | /' "$tmpd/ac2-other.log"
+fi
+
+# CF-327 AC3: --check must not call a CRLF file clean. The same config with LF
+# is the negative control: the CRLF row may only fire on CRLF bytes.
+mkdir -p "$tmpd/out-lf" "$tmpd/out-crlf" "$tmpd/out-crlf-drift"
+cp "$tmpd/clean.conf" "$tmpd/out-lf/demo.conf"
+out=$(gen "$tmpd/ok.db" "$tmpd/out-lf" --check 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && ! printf '%s\n' "$out" | grep -q 'CRLF line endings' \
+  && printf '%s\n' "$out" | grep -q 'BUNKER-CONFIG: PASS — 1 config checked, no drift'; then
+  say "  PASS  an LF config is not reported as CRLF (negative control, exit $rc)"
+else
+  say "  FAIL  a clean LF config was reported as CRLF (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+
+cp "$tmpd/clean.conf" "$tmpd/out-crlf/demo.conf"
+echo 'NAMESPACES=demo,coder' >> "$tmpd/out-crlf/demo.conf"
+cp "$tmpd/out-crlf/demo.conf" "$tmpd/crlf.expected"
+python3 -B - "$tmpd/out-crlf/demo.conf" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+path.write_bytes(path.read_bytes().replace(bytes((10,)), bytes((13, 10))))
+PY
+out=$(gen "$tmpd/ok.db" "$tmpd/out-crlf" --check 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -Fq 'CRLF line endings — expected LF' \
+  && printf '%s\n' "$out" | grep -q 'SKIP  preserved — .*/demo.conf — NAMESPACES=demo,coder' \
+  && ! printf '%s\n' "$out" | grep -q 'obsolete key NAMESPACES' \
+  && ! printf '%s\n' "$out" | grep -q 'PASS  match'; then
+  say "  PASS  --check FAILs CRLF with the reason and still preserves NAMESPACES, exit $rc"
+else
+  say "  FAIL  a CRLF config was not refused with the CRLF reason (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+
+out=$(gen "$tmpd/ok.db" "$tmpd/out-crlf" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] \
+  && printf '%s\n' "$out" | grep -q '  PASS  normalised — .*/demo.conf — LF line endings, 11 keys, 1 hand-added key carried' \
+  && cmp -s "$tmpd/crlf.expected" "$tmpd/out-crlf/demo.conf"; then
+  say "  PASS  a write normalises CRLF to LF, preserves the hand-added line and reports normalised, exit $rc"
+else
+  say "  FAIL  the write path did not normalise CRLF or lost a carried key (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+  sed 's/^/    | /' "$tmpd/crlf.expected"
+fi
+
+out=$(gen "$tmpd/ok.db" "$tmpd/out-crlf" --check 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && ! printf '%s\n' "$out" | grep -q 'CRLF line endings' \
+  && printf '%s\n' "$out" | grep -q 'BUNKER-CONFIG: PASS — 1 config checked, no drift'; then
+  say "  PASS  the normalised file is clean under --check (exit $rc)"
+else
+  say "  FAIL  the normalised file still reports drift or CRLF (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+
+# CRLF must not become a free pass for real drift: a file carrying BOTH must name
+# both reasons, and the run must stay red without --force.
+cp "$tmpd/clean.conf" "$tmpd/out-crlf-drift/demo.conf"
+sed -i 's/^SERVER=.*/SERVER=other-host/' "$tmpd/out-crlf-drift/demo.conf"
+python3 -B - "$tmpd/out-crlf-drift/demo.conf" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+path.write_bytes(path.read_bytes().replace(bytes((10,)), bytes((13, 10))))
+PY
+out=$(gen "$tmpd/ok.db" "$tmpd/out-crlf-drift" --check 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -Fq 'CRLF line endings — expected LF' \
+  && printf '%s\n' "$out" | grep -Fq "SERVER: file 'other-host'" \
+  && ! printf '%s\n' "$out" | grep -q 'PASS  match'; then
+  say "  PASS  a CRLF file with key drift is refused and names both reasons, exit $rc"
+else
+  say "  FAIL  CRLF masked key drift or the row named only one reason (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+
 rm -rf "$tmpd"
 # BEGIN cf244-node-freshness
 say "47. a node checkout freshness check can go RED: drift and a local edit are named (CF-244)"

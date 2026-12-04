@@ -40,7 +40,8 @@ Projects are named by this rule, and nothing else:
 Derived keys: `PROJECT` (rule 2), `AGENT` (`cf-` + the project, lowercased with
 every run of characters outside `[a-z0-9]` collapsed to `-`; unique across the
 run), `SERVER`, `REPO`, `REF` (default `main`), `HARNESS` (default `hermes`),
-`NAMESPACE`, `TTL` (default `6h`), and the three token-file keys as PATHS under
+`NAMESPACE` (agreed by every lane on the repo target, not merely the selected
+scope), `TTL` (default `6h`), and the three token-file keys as PATHS under
 `~/.config/code-factory/<project>/`. No secret value is ever written or printed.
 The agent normalization is lossy on purpose — `demo--alpha` and `demo-alpha` both
 derive `cf-demo-alpha` — so the collision is measured and refused rather than
@@ -78,6 +79,13 @@ byte difference is where the operator put those lines is left exactly as
 written. A key neither side knows is still `obsolete key <KEY>`. Only the target
 `<project>.conf` is ever written, so its siblings (a `.rej` from a failed patch,
 say) survive a `--force` run untouched.
+
+Line endings (CF-327): a config is read without newline translation, so a CRLF
+file is measured as CRLF rather than quietly decoded into a clean-looking one.
+`--check` FAILs it with `CRLF line endings — expected LF`; a write run normalises
+it to LF and prints `PASS  normalised`, preserving every generated and hand-added
+key. A CRLF file that ALSO carries key drift is still refused without `--force`,
+and the row names both the line endings and the drifted keys.
 
 Usage:
   scripts/bunker_config_gen.py --server <bunker-host> --prefix code-factory
@@ -284,6 +292,25 @@ def resolve_repo(raw: str) -> dict:
             f"PHANTOM — repo_url names {spelling}, and {path} is not a directory"
         )
     return {"kind": "local", "value": path, "spelling": spelling}
+
+
+def rows_by_target(rows: list) -> dict:
+    """All registry rows indexed by resolved repo target, for scope-independent facts.
+
+    A selector decides which configs to emit, never which lanes define a project's
+    namespace. Resolving every row lets `NAMESPACE` be computed from the whole
+    project even when the run was scoped to one satellite (CF-327). Phantom rows
+    are skipped here: they are refused (or ignored) by the scoped run that owns
+    them, and an unrelated bad row must not break a healthy selection.
+    """
+    index: dict = {}
+    for item in rows:
+        try:
+            target = resolve_repo(item["repo_url"])
+        except Refused:
+            continue
+        index.setdefault(target["value"], []).append(item)
+    return index
 
 
 def base_name(name: str) -> str:
@@ -501,9 +528,29 @@ def gateways_differences(existing: str, wanted: str) -> list:
 # --- config text ---------------------------------------------------------------
 
 
+def line_ending_problem(text: str) -> str:
+    """Why the bytes are not LF-terminated, or "" when they are.
+
+    `open(..., newline="")` preserves the bytes, so a CRLF config is measurable
+    instead of silently decoded into an apparently clean one (CF-327).
+    """
+    if "\r\n" in text:
+        return "CRLF line endings — expected LF"
+    if "\r" in text:
+        return "CR line endings — expected LF"
+    return ""
+
+
+def normalise_line_endings(text: str) -> str:
+    """The same text with every line ending rewritten to LF."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def build_config(project: str, group: dict, opts: argparse.Namespace) -> dict:
     """The KEY=VALUE mapping for one project — a pure function of the group."""
-    namespace, ns_note = namespace_for(project, group["rows"])
+    namespace, ns_note = namespace_for(
+        project, group.get("canonical_rows") or group["rows"]
+    )
     token_root = os.path.join(TOKEN_DIR, project)
     values = {
         "PROJECT": project,
@@ -641,7 +688,7 @@ def check_mode(configs: list, opts: argparse.Namespace) -> int:
             drifted += 1
             continue
         try:
-            with open(path, encoding="utf-8") as handle:
+            with open(path, encoding="utf-8", newline="") as handle:
                 text = handle.read()
         except OSError as exc:
             row("FAIL", "unreadable", f"{path} — {exc}")
@@ -651,7 +698,12 @@ def check_mode(configs: list, opts: argparse.Namespace) -> int:
         added = carried(existing)
         wanted = render(values, added)
         preserved_rows(path, added)
-        reasons = ([shape] if shape else []) + differences(existing, values, added)
+        ending = line_ending_problem(text)
+        reasons = (
+            ([ending] if ending else [])
+            + ([shape] if shape else [])
+            + differences(existing, values, added)
+        )
         if text != wanted and not reasons:
             if without_carried(text, added) != without_carried(wanted, added):
                 reasons = ["byte difference only (comments or key order)"]
@@ -726,7 +778,7 @@ def write_mode(configs: list, opts: argparse.Namespace) -> int:
     written = unchanged = drifted = 0
     for project, values, path, gateways in configs:
         try:
-            with open(path, encoding="utf-8") as handle:
+            with open(path, encoding="utf-8", newline="") as handle:
                 text = handle.read()
         except FileNotFoundError:
             text = None
@@ -734,28 +786,53 @@ def write_mode(configs: list, opts: argparse.Namespace) -> int:
             row("FAIL", "unreadable", f"{path} — {exc}")
             drifted += 1
             continue
-        existing, shape = parse_config(text) if text is not None else ({}, "")
+        ending = line_ending_problem(text) if text is not None else ""
+        normalised = normalise_line_endings(text) if text is not None else None
+        existing, shape = (
+            parse_config(normalised) if normalised is not None else ({}, "")
+        )
         added = carried(existing)
         wanted = render(values, added)
         preserved_rows(path, added)
         if text == wanted:
             row("PASS", "unchanged", f"{path} — byte-identical, sha256 {digest(text)}")
             unchanged += 1
-        elif text is not None and without_carried(text, added) == without_carried(
-            wanted, added
+        elif normalised is not None and (
+            normalised == wanted
+            or without_carried(normalised, added) == without_carried(wanted, added)
         ):
-            # every generated key agrees and the only byte difference is where the
-            # operator put the hand-added lines — rewriting would move them for no
-            # gain, so the file is left exactly as written
-            row(
-                "PASS",
-                "unchanged",
-                f"{path} — {len(values)} keys agree, "
-                f"{counts(len(added), 'hand-added key')} carried, no rewrite needed",
-            )
-            unchanged += 1
+            # Every generated key agrees. An LF file whose only byte difference is
+            # where the operator put the hand-added lines is left exactly as written;
+            # a CRLF file must still be normalised, preserving those lines in place.
+            if ending:
+                try:
+                    atomic_write(path, normalised)
+                except OSError as exc:
+                    row("FAIL", "unwritable", f"{path} — {exc}")
+                    drifted += 1
+                    continue
+                row(
+                    "PASS",
+                    "normalised",
+                    f"{path} — LF line endings, {len(values)} keys, "
+                    f"{counts(len(added), 'hand-added key')} carried, "
+                    f"sha256 {digest(normalised)}",
+                )
+                written += 1
+            else:
+                row(
+                    "PASS",
+                    "unchanged",
+                    f"{path} — {len(values)} keys agree, "
+                    f"{counts(len(added), 'hand-added key')} carried, no rewrite needed",
+                )
+                unchanged += 1
         elif text is not None and not opts.force:
-            reasons = ([shape] if shape else []) + differences(existing, values, added)
+            reasons = (
+                ([ending] if ending else [])
+                + ([shape] if shape else [])
+                + differences(existing, values, added)
+            )
             if not reasons:
                 reasons = ["byte difference only (comments or key order)"]
             row(
@@ -951,6 +1028,7 @@ def run(opts: argparse.Namespace) -> int:
     # resolve every row's repo target; a phantom is refused by name and excluded
     groups: dict = {}
     remote = set()
+    canonical_by_target = rows_by_target(rows)
     for item in scope:
         try:
             target = resolve_repo(item["repo_url"])
@@ -960,7 +1038,14 @@ def run(opts: argparse.Namespace) -> int:
             continue
         key = target["value"]
         entry = groups.setdefault(
-            key, {"repo": key, "kind": target["kind"], "rows": [], "names": []}
+            key,
+            {
+                "repo": key,
+                "kind": target["kind"],
+                "rows": [],
+                "names": [],
+                "canonical_rows": canonical_by_target.get(key, []),
+            },
         )
         entry["rows"].append(item)
         entry["names"].append(item["name"])

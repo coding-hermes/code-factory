@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Path | `~/code-factory/scripts/bunker_config_gen.py` — 724 lines [scripts/bunker_config_gen.py:1] |
+| Path | `~/code-factory/scripts/bunker_config_gen.py` — 1203 lines [scripts/bunker_config_gen.py:1] |
 | Repository | `code-factory` [scripts/bunker_config_gen.py:64] |
-| Revision | `6eea792` — the `origin/main` tip every locator below was measured against |
-| Status | **VERIFIED — every row of §3 was run on 2026-11-05 against fixtures under `$TMPDIR` plus the live registry, and the shipped battery leg 46 is green (11/11). The one arm not exercised is `bunker-provision.sh --apply` against a real host; the parse path it shares with `--check` was measured** |
+| Revision | `6eea792` is the baseline every §3 row 1-20 locator and every transcript below was measured against. The CF-327 rows (§3 rows 21-23, §5 `normalised`, §6 line endings, §7 `NAMESPACE`) were re-measured on branch `wt/CF-327`; that commit also re-pins the code paths those rows name |
+| Status | **VERIFIED (CF-327)** — §3 rows 21-23 and the line-ending/namespace contract were re-measured on 2026-12-04 against `$TMPDIR` fixtures on branch `wt/CF-327`; battery section 46 now carries 22 assertions (15 from CF-327 criterion 1, 7 from criteria 2-3). The 2026-11-05 live-registry rows 1-20 remain evidence at `6eea792`. The one arm still not exercised is `bunker-provision.sh --apply` against a real host; the parse path it shares with `--check` was measured** |
 
 ## 1. Purpose and why it matters
 
@@ -74,10 +74,12 @@ The database is opened read-only and never written: `sqlite3.connect(f"file:{pat
 
 ## 3. Verification
 
-Every row below was run on 2026-11-05 in this worktree at `6eea792`, Python 3.14.4, against
+Rows 1-20 and 24 were run on 2026-11-05 in this worktree at `6eea792`, Python 3.14.4, against
 fixtures the driver built in `$TMPDIR` — a `projects` table with exactly the five columns the loader
 requires [scripts/bunker_config_gen.py:174-179] and real directories for the local repo targets.
-Row 19 is the exception: it reads the **live** registry read-only. Re-runnable commands are in §8.
+Row 19 is the exception: it reads the **live** registry read-only. Rows 21-23 were re-measured on
+2026-12-04 on branch `wt/CF-327` with the section-46 fixtures; their pre-fix measurements are kept
+in the result column and in §8 so the change has a before and an after. Re-runnable commands are in §8.
 
 | # | Check | Command | Expected | Result |
 |---|---|---|---|---|
@@ -101,9 +103,9 @@ Row 19 is the exception: it reads the **live** registry read-only. Re-runnable c
 | 18 | registry-level refusals | missing DB / DB with no `projects` table / scope matching nothing | three named refusals, exit 2 each | **PASS** — `FAIL  db — scheduler database not found: …`; `` FAIL  db — … has no `projects` table ``; `FAIL  scope — no registry row matches --project/--prefix` after `..    scope — 0 of 3 registry rows selected` |
 | 19 | **live registry, read-only** | `--server cf-node --prefix code-factory --dry-run` against `~/.hermes/coding-hermes/scheduler.db` (880 rows) | refuses per row or predicts configs; the DB is untouched | **PASS** — `..    scope — 17 of 880 registry rows selected`, one config (`code-factory.conf`: `SERVER=cf-node`, `TTL=6h`, `REPO=~/code-factory`), `BUNKER-CONFIG: DRY-RUN — 1 config(s) predicted`, plus `WARN  suffix` (for `code-factory-duckbrain`, `code-factory-ops` — measured 2026-11-05; `code-factory` and `code-factory-duckbrain` are one project and that spelling is retired) and a `WARN  namespace` lanes-disagree row whose per-project lane counts are superseded — canonical lane set: docs/handbook/appendices/lane-inventory.md, generated from the scheduler DB |
 | 20 | selector semantics | `--project demo` / `--project demo-qa` on a 3-lane family | a selector also selects its satellites | **PASS** — `..    scope — 3 of 3 …` and `..    scope — 1 of 3 …`; both emit `PROJECT=demo`, because the family key names the project [scripts/bunker_config_gen.py:200-208] |
-| 21 | scope changes `NAMESPACE` | one project, full scope vs `--project twin-qa` | the emitted namespace follows the *selected rows* | **PASS (and a finding)** — full scope: `NAMESPACE=twin` with `WARN  namespace — lanes disagree: other (1 lane), twin (1 lane) — using the project name twin`; scoped to `twin-qa`: `NAMESPACE=other`, same output path (§6 defect 2) |
+| 21 | selector cannot change `NAMESPACE` | one project, full scope vs `--project twin-qa` / `--prefix twin`, on a family whose `namespace_id` disagrees | every equivalent selector emits byte-identical config; `NAMESPACE` is computed from every registry row on the resolved repo target | **PASS, FIXED by CF-327** — at `6eea792` the full scope wrote `NAMESPACE=twin` and `--project twin-qa` wrote `NAMESPACE=other` to the same path (§6 defect 2). Now `rows_by_target()` supplies `canonical_rows` to `namespace_for()`, so `--project demo`, `--prefix demo`, `--project demo-qa` and `--prefix demo-qa` all emit byte-identical `NAMESPACE=demo`; section 46 asserts the four files with `cmp -s` and a `--project other` negative control that must differ |
 | 22 | operator-added `NAMESPACES` | append `NAMESPACES=demo,other`, then `--check` | a provisioner-honoured key is treated as drift | **PASS (and a finding), FIXED by CF-327** — at `6eea792` this row was `FAIL  drift — … — obsolete key NAMESPACES`; write mode appended `— pass --force to rewrite`, and `--force` deleted it (§6 defect 1). The key is now `SKIP  preserved`, `--check` exits 0 and `--force` carries it verbatim (§6 row, §8 defect 1) |
-| 23 | the shipped battery leg | `tests/selftest.sh` section 46 [tests/selftest.sh:2659-2827] | 11 green assertions | **PASS** — `LEG46 FAILS=0`, including `PASS  bunker-provision.sh parses the generated config with no unknown key` [tests/selftest.sh:2747-2759] |
+| 23 | the shipped battery leg | `tests/selftest.sh` section 46 [tests/selftest.sh:5787-6132] | 22 green assertions | **PASS** — 22 assertions with zero `FAIL` rows, including `PASS  bunker-provision.sh parses the generated config with no unknown key`; the CF-327 arms cover retained `NAMESPACES`, four equivalent selectors, CRLF-on-check, CRLF-on-write and both negative controls [tests/selftest.sh:5787-6132] |
 | 24 | **the provisioner reads the generated file** | `bunker-provision.sh --config <out>/demo.conf --check`, with a stub `bunker` on `PATH` and `HOME` pointed at a scratch dir | the config parses and its paths resolve under that `HOME` | **PASS** — `PASS  config — demo.conf — 13 lines, KEY=VALUE only`; `..    resolved repo=… ref=main harness=hermes namespaces=demo (primary demo) ttl=6h`; and the `~` prefix expanded: `FAIL  inputs — not readable: GITHUB_TOKEN_FILE(<HOME>/.config/code-factory/demo/github.token) …`. Exit 1 came from the fixture (no token files, and the stub does not list `cf-node`), never from the config |
 
 Transcript 1 — rows 1-6, literal (paths elided as `…`):
@@ -212,25 +214,27 @@ already made.
 | FAIL | `  FAIL  agent — '{agent}' derived by {a} and {b} — refusing to guess` | the lossy normalisation collides [scripts/bunker_config_gen.py:659-672] | evidentiary |
 | PASS | `  PASS  agent — {AGENT} — unique across the run` | one owner per agent id [scripts/bunker_config_gen.py:679-680] | evidentiary |
 | — | `  ..    token files are named as paths under ~/.config/code-factory/<project>/; no value is read or written` | always, before any mode [scripts/bunker_config_gen.py:683-686] | descriptive — and measured true (§3 rows 9-11) |
-| — | `  ..    CRIER_URL, DUCKBRAIN_URL and NODE_ENV_FILE are host facts — add them per environment, not here` | always [scripts/bunker_config_gen.py:687-690] | descriptive |
-| — | `BUNKER-CONFIG: REFUSED ({len(refusals)}) — nothing written` | any per-row refusal [scripts/bunker_config_gen.py:692-694] | descriptive |
-| FAIL | `  FAIL  output_dir — {exc}` | the directory cannot be created or is not writable [scripts/bunker_config_gen.py:696-701] | evidentiary |
-| — | `  ..    dry-run — nothing written; rows on stderr, configs on stdout` | `--dry-run` [scripts/bunker_config_gen.py:703-704] | descriptive |
-| — | `BUNKER-CONFIG: DRY-RUN — {N} config(s) predicted` | `--dry-run` [scripts/bunker_config_gen.py:706] | descriptive |
-| FAIL | `  FAIL  missing — {path} — no config; run without --check` | `--check`, file absent [scripts/bunker_config_gen.py:388-390] | evidentiary |
-| FAIL | `  FAIL  unreadable — {path} — {exc}` | the read fails in either mode [scripts/bunker_config_gen.py:395-397] [scripts/bunker_config_gen.py:436-439] | evidentiary |
-| FAIL | `  FAIL  drift — {path} — {reasons}` | `--check` measured a difference [scripts/bunker_config_gen.py:400-404] | evidentiary |
-| FAIL | `  FAIL  drift — {path} — {reasons} — pass --force to rewrite` | write mode refused to overwrite [scripts/bunker_config_gen.py:444-453] | evidentiary |
-| PASS | `  PASS  match — {path} — {len(values)} keys agree, sha256 {digest}` | `--check`, everything agrees [scripts/bunker_config_gen.py:407-411] | evidentiary |
-| PASS | `  PASS  unchanged — {path} — byte-identical, sha256 {digest}` | write mode, bytes already equal [scripts/bunker_config_gen.py:440-442] | evidentiary |
-| PASS | `  PASS  wrote — {path} — {len(values)} keys, sha256 {digest}` / `  PASS  rewrote — …` | new file / `--force` rewrite [scripts/bunker_config_gen.py:462-463] | evidentiary |
-| FAIL | `  FAIL  unwritable — {path} — {exc}` | the atomic write failed [scripts/bunker_config_gen.py:456-460] | evidentiary |
-| — | `obsolete key {key}` / `missing key {key}` / `{key}: file '{have}' ≠ registry '{want}'` | the three shapes inside `{reasons}` [scripts/bunker_config_gen.py:358-371] | evidentiary — both values are shown |
-| — | `byte difference only (comments or key order)` | bytes differ, no key does [scripts/bunker_config_gen.py:401-402] [scripts/bunker_config_gen.py:447-448] | descriptive |
-| — | `BUNKER-CONFIG: DRIFT ({drifted} of {len(configs)} mismatched)` | any drift in either mode [scripts/bunker_config_gen.py:412-414] [scripts/bunker_config_gen.py:465-467] | descriptive |
-| — | `BUNKER-CONFIG: PASS — {N} checked, no drift` | `--check` green [scripts/bunker_config_gen.py:415-417] | descriptive |
-| — | `BUNKER-CONFIG: PASS — {N} ({written} written, {unchanged} unchanged), 0 refused` | write mode green [scripts/bunker_config_gen.py:468-471] | descriptive |
-| FAIL | `  FAIL  refused — {exc}` | an uncaught `Refused` at the top level [scripts/bunker_config_gen.py:713-720] | evidentiary |
+| — | `  ..    CRIER_URL, DUCKBRAIN_URL and NODE_ENV_FILE are host facts — add them per environment, not here` | always [scripts/bunker_config_gen.py:1170-1172] | descriptive |
+| — | `BUNKER-CONFIG: REFUSED ({len(refusals)}) — nothing written` | any per-row refusal [scripts/bunker_config_gen.py:1176-1177] | descriptive |
+| FAIL | `  FAIL  output_dir — {exc}` | the directory cannot be created or is not writable [scripts/bunker_config_gen.py:1181-1184] | evidentiary |
+| — | `  ..    dry-run — nothing written; rows on stderr, configs on stdout` | `--dry-run` [scripts/bunker_config_gen.py:1186-1189] | descriptive |
+| — | `BUNKER-CONFIG: DRY-RUN — {N} config(s) predicted` | `--dry-run` [scripts/bunker_config_gen.py:1189] | descriptive |
+| FAIL | `  FAIL  missing — {path} — no config; run without --check` | `--check`, file absent [scripts/bunker_config_gen.py:686-688] | evidentiary |
+| FAIL | `  FAIL  unreadable — {path} — {exc}` | the read fails in either mode [scripts/bunker_config_gen.py:693-696] [scripts/bunker_config_gen.py:784-788] | evidentiary |
+| FAIL | `  FAIL  drift — {path} — {reasons}` | `--check` measured a difference; `{reasons}` includes `CRLF line endings — expected LF` or `CR line endings — expected LF` when the bytes are not LF [scripts/bunker_config_gen.py:701-711] | evidentiary |
+| FAIL | `  FAIL  drift — {path} — {reasons} — pass --force to rewrite` | write mode refused to overwrite; a CRLF file that also drifted names both reasons [scripts/bunker_config_gen.py:830-843] | evidentiary |
+| PASS | `  PASS  match — {path} — {len(values)} keys agree, sha256 {digest}` | `--check`, everything agrees and the bytes are LF [scripts/bunker_config_gen.py:713-718] | evidentiary |
+| PASS | `  PASS  unchanged — {path} — byte-identical, sha256 {digest}` | write mode, bytes already equal [scripts/bunker_config_gen.py:797-798] | evidentiary |
+| PASS | `  PASS  unchanged — {path} — {len(values)} keys agree, N hand-added keys carried, no rewrite needed` | write mode, every generated key agrees and only the operator's placement differs [scripts/bunker_config_gen.py:822-828] | evidentiary |
+| PASS | `  PASS  normalised — {path} — LF line endings, {len(values)} keys, N hand-added keys carried, sha256 {digest}` | write mode found CRLF/CR bytes; it rewrote LF in place, preserving generated and hand-added lines [scripts/bunker_config_gen.py:807-821] | evidentiary |
+| PASS | `  PASS  wrote — {path} — {len(values)} keys, sha256 {digest}` / `  PASS  rewrote — …` | new file / `--force` rewrite [scripts/bunker_config_gen.py:844-853] | evidentiary |
+| FAIL | `  FAIL  unwritable — {path} — {exc}` | the atomic write failed [scripts/bunker_config_gen.py:810-812] [scripts/bunker_config_gen.py:847-849] | evidentiary |
+| — | `obsolete key {key}` / `missing key {key}` / `{key}: file '{have}' ≠ registry '{want}'` / `CRLF line endings — expected LF` / `CR line endings — expected LF` | the shapes inside `{reasons}`; a hand-added key in `PRESERVED_KEYS` is absent from the set [scripts/bunker_config_gen.py:581] [scripts/bunker_config_gen.py:649-667] | evidentiary — both values are shown and line endings are named separately |
+| — | `byte difference only (comments or key order)` | bytes differ, no key or line ending does [scripts/bunker_config_gen.py:707-709] [scripts/bunker_config_gen.py:836-837] | descriptive |
+| — | `BUNKER-CONFIG: DRIFT ({drifted} of {len(configs)} mismatched)` | any drift in either mode [scripts/bunker_config_gen.py:720-722] [scripts/bunker_config_gen.py:857-859] | descriptive |
+| — | `BUNKER-CONFIG: PASS — {N} checked, no drift` | `--check` green [scripts/bunker_config_gen.py:723-725] | descriptive |
+| — | `BUNKER-CONFIG: PASS — {N} ({written} written, {unchanged} unchanged), 0 refused` | write mode green [scripts/bunker_config_gen.py:860-863] | descriptive |
+| FAIL | `  FAIL  refused — {exc}` | an uncaught `Refused` at the top level [scripts/bunker_config_gen.py:1200-1203] | evidentiary |
 
 ## 6. Failure modes
 
@@ -250,12 +254,12 @@ downstream provisioner then acts on**.
 | an existing config differs and `--force` is absent | **fail-closed at the file, not at the run** | `FAIL  drift … — pass --force to rewrite`, exit 1, the file is left exactly as it was | `--check` on the same file, which is the same comparison without the write arm | inspect the named keys, then `--force` |
 | `--check` against a config that is absent | **fail-closed** | `FAIL  missing — … run without --check`, exit 1 | drift, which names keys | write once without `--check` first |
 | **the lanes disagree on `namespace_id`** | **fail-open** — exit 0 and a config is written | `WARN  namespace — lanes disagree: … using the project name <project>; set one namespace in the registry before provisioning`, then `PASS  wrote` [scripts/bunker_config_gen.py:301-308] | the agreement case, silent when the namespace equals the project name [scripts/bunker_config_gen.py:291-292] | set one `namespace_id` in the registry; until then the config names the **project**, which may match no lane's declared memory |
-| **the selected rows decide the namespace** | **fail-open, scope-dependent** | the same project emits `NAMESPACE=twin` over the full family and `NAMESPACE=other` when scoped to `--project twin-qa` (§3 row 21), both exit 0 | a namespace disagreement, which at least prints a WARN | always generate with the same scope; an existing file is protected by the drift gate only until someone passes `--force` |
+| **the selected rows decide the namespace (CF-327 defect 2)** | **no longer reachable** — fixed by CF-327 | every equivalent selector emits byte-identical config: `--project demo`, `--prefix demo`, `--project demo-qa` and `--prefix demo-qa` all write `NAMESPACE=demo`; `rows_by_target()` indexes every registry row on the resolved repo target and `namespace_for()` reads `canonical_rows`, so the selector can only choose which configs are emitted [scripts/bunker_config_gen.py:297-312] [scripts/bunker_config_gen.py:552] | a namespace disagreement, which still WARNs and falls back to the project name; the difference is that the WARN and the fallback are computed over the repo target, not over the selection | none — a scoped run can no longer write a namespace the full family would reject; at `6eea792` it could (§8 defect 2) |
 | **the registry namespace differs from the project name** | fail-open, loudly | `WARN  namespace — registry namespace_id=solo-memory (1 lane) differs from the project name solo — using the registry value` [scripts/bunker_config_gen.py:293-296] | no namespace at all, which also WARNs | none — the registry is the fact and the row says so |
 | **`REPO` resolves to a local path** | **fail-open with a loud row** | `WARN  local_repo — REPO is the local path …; pass --repo-url to override`, then the config is written with that path [scripts/bunker_config_gen.py:632-638] [scripts/bunker_config_gen.py:322] | a remote URL, written as spelled with a note that its existence is unverifiable [scripts/bunker_config_gen.py:578-582] | pass `--repo-url <clone URL>`; a remote node cannot clone a control-host path |
 | **an operator adds `NAMESPACES=` by hand** | **preserved — not drift (CF-327)** | `SKIP  preserved — <path> — NAMESPACES=demo,coder — hand-added, honoured by bunker-provision.sh; not drift` on both `--check` and write mode; `--check` then reaches `PASS  match …` with exit 0, and when every generated key agrees write mode prints `PASS  unchanged — … 11 keys agree, N hand-added keys carried, no rewrite needed` and leaves the bytes untouched. `--force` re-emits the key verbatim, so it survives a real rewrite (§3 row 22). An empty `NAMESPACES=` is `WARN  preserved — … NAMESPACES= is empty, so the provisioner falls back to NAMESPACE; left as written`. Before CF-327 the same file was `FAIL  drift — … — obsolete key NAMESPACES` and `--force` deleted the key (§8 defect 1) | a key that is **not** on the preserved list — `NOT_A_KEY=1` is still `obsolete key NOT_A_KEY`, exit 1 — or a generated key whose value drifted, which reports normally | none: the provisioner honours `NAMESPACES` as a comma list and prefers it over `NAMESPACE` [scripts/bunker-provision.sh:62-67] [scripts/bunker-provision.sh:109-110]. The generator still cannot *emit* a namespace list — it writes one `NAMESPACE` [scripts/bunker_config_gen.py:325] — so a hand-added list is the only spelling available |
 | **a lane whose family key is another project but whose clone differs (CF-091)** | **fail-closed, by a different row than the one written for it** | `FAIL  <project> — two repo targets derive this name (… and …) — refusing to guess` (measured) — **not** the `WARN  repo_disagreement` row [scripts/bunker_config_gen.py:644-657], because the name-collision refusal [scripts/bunker_config_gen.py:602-609] fires first and neither group reaches `projects` | the intended `repo_disagreement` WARN, which needs two *different* derived names | fix the registry `repo_url`; the run refuses rather than averaging the two clones |
-| a config written with CRLF | **benign** | `--check` reports `match` — the file is read with universal newlines, so the parsed values are clean [scripts/bunker_config_gen.py:392-394]; nothing rewrites it, so the CRLFs stay | a byte-only difference, which is reported as such | none |
+| a config written with CRLF or bare CR | **measured, not benign (CF-327)** | `--check` reads without newline translation and reports `FAIL  drift — <path> — CRLF line endings — expected LF`, exit 1. Write mode normalises to LF in place, preserves generated and hand-added lines, and reports `PASS  normalised — … — LF line endings, 11 keys, 1 hand-added key carried, …`. A CRLF file that ALSO drifted is still refused without `--force`, and the row names both the line endings and the drifted key(s) [scripts/bunker_config_gen.py:701-711] [scripts/bunker_config_gen.py:807-843] | the pre-fix behaviour, where universal-newline decoding made a CRLF file report `PASS  match` with the LF digest and nothing rewrote it (§8 defect 4) | none for `--check`; run the generator once without `--check` to normalise, or `--force` if the same file also drifted |
 | a consumer that does not expand `~` in a `*_FILE` value | **depends on the reader** — correct for this pair, wrong for a new one | the emitted value is the literal `~/.config/code-factory/<project>/<leaf>` [scripts/bunker_config_gen.py:111] [scripts/bunker_config_gen.py:328-329]; `bunker-provision.sh` expands exactly that prefix at load [scripts/bunker-provision.sh:116-118] (measured, §3 row 24) | an absolute path, which needs no expansion | any new consumer must expand `~/` itself or it will read a literal filename |
 
 ## 7. Environment and settings it reads
@@ -295,7 +299,7 @@ Every key the generator writes, its source and its default — this is the whole
 | `REPO` | `--repo-url` if given, else the group's resolved clone target [scripts/bunker_config_gen.py:322] | the registry's `repo_url`, resolved: a `local:`/`file:` path (must exist), a bare path (must be a directory), or a `scheme://` URL written as spelled [scripts/bunker_config_gen.py:211-233] |
 | `REF` | `--ref` [scripts/bunker_config_gen.py:323] | `main` [scripts/bunker_config_gen.py:106] |
 | `HARNESS` | `--harness` [scripts/bunker_config_gen.py:324] | `hermes` [scripts/bunker_config_gen.py:107] |
-| `NAMESPACE` | the registry's `namespace_id` when every selected lane agrees, else the project name plus a WARN [scripts/bunker_config_gen.py:277-308] [scripts/bunker_config_gen.py:325] | the project name [scripts/bunker_config_gen.py:298-308] |
+| `NAMESPACE` | the registry's `namespace_id` when every lane on the resolved repo target agrees, else the project name plus a WARN. The canonical row set comes from `rows_by_target()`, so `--project`/`--prefix` select only which configs are emitted [scripts/bunker_config_gen.py:297-312] [scripts/bunker_config_gen.py:357-377] [scripts/bunker_config_gen.py:552] | the project name [scripts/bunker_config_gen.py:367-377] |
 | `TTL` | `--ttl` [scripts/bunker_config_gen.py:326] | `6h` [scripts/bunker_config_gen.py:108] |
 | `GITHUB_TOKEN_FILE` | `TOKEN_DIR/<project>/github.token` [scripts/bunker_config_gen.py:112-116] [scripts/bunker_config_gen.py:328-329] | `~/.config/code-factory/<project>/github.token` [scripts/bunker_config_gen.py:111] |
 | `DUCKBRAIN_TOKEN_FILE` | `TOKEN_DIR/<project>/duckbrain.token` [scripts/bunker_config_gen.py:114] | `~/.config/code-factory/<project>/duckbrain.token` |
@@ -328,19 +332,29 @@ rewrite re-emits it verbatim in sorted position. A key outside that tuple is sti
   against `~/.hermes/coding-hermes/scheduler.db` (880 rows, 17 selected, one config predicted,
   §3 row 19). The connection is `mode=ro` [scripts/bunker_config_gen.py:170], and `--dry-run`
   creates no directory [scripts/bunker_config_gen.py:478-481].
-- **Re-runnable commands.** The battery leg, extracted so it can run alone:
-  `sed -n '2659,2827p' tests/selftest.sh` into a wrapper defining `HERE`, `say` and `fails`
-  → `LEG46 FAILS=0` (11 assertions, §3 row 23). It already covers what a reader would otherwise
-  have to trust: the dry run creates nothing, the config has 11 sorted keys, `bunker-provision.sh`
-  parses it with no unknown key, phantom / agent-collision / ambiguous are refused with nothing
-  written, a second run is byte-identical, and `--check` names the drifted key without writing
-  [tests/selftest.sh:2659-2827].
+- **Re-runnable commands.** The battery leg is `tests/selftest.sh` section 46
+  [tests/selftest.sh:5787-6132] → 22 assertions, zero `FAIL` rows. It already covers what a reader
+  would otherwise have to trust: the dry run creates nothing, the config has 11 sorted keys,
+  `bunker-provision.sh` parses it with no unknown key, phantom / agent-collision / ambiguous are
+  refused with nothing written, a second run is byte-identical, `--check` names the drifted key
+  without writing, a hand-added `NAMESPACES`/`CRIER_URL` survives both modes, equivalent
+  project/prefix selectors emit byte-identical `NAMESPACE`, CRLF FAILs `--check` with its reason,
+  and a write normalises CRLF to LF. Each CF-327 arm has a negative control: an unknown
+  `NOT_A_CONFIG_KEY`, a different project that must differ, a clean-LF file that must not be
+  called CRLF, and a CRLF+drift file whose row must name both reasons.
 - **What the battery does not cover, measured here instead**: no credential-value leak (rows 9-11 —
   value classification, `strace` with 0 token opens in 525 traced lines, sentinel environment
   secrets absent), the live registry (row 19), the namespace-disagreement WARN (row 21 and the
-  `ns.db` fixture), the unwritable output directory (row 17), the registry-level refusals (row 18),
-  and the two contract edges in §6 (an operator-added `NAMESPACES`, now preserved — defect 1 — and
-  the scope-dependent `NAMESPACE`, still open).
+  `ns.db` fixture, now over canonical rows), the unwritable output directory (row 17), and the
+  registry-level refusals (row 18). The operator-added `NAMESPACES` (defect 1) and the
+  scope-dependent `NAMESPACE` (defect 2) are now covered by section 46, not merely measured here.
+  Defect 3 (the unreachable CF-091 `repo_disagreement` WARN) remains open.
+- **Re-measured 2026-12-04 on `wt/CF-327` after the fix**: `bash tests/selftest.sh` exited 0
+  and printed `SELFTEST: PASS`; section 46 emitted 22 rows with 0 `FAIL`. The same fixture was run
+  against the pre-fix module: four equivalent selectors produced two distinct configs
+  (`NAMESPACE=demo` vs `NAMESPACE=other`), and `--check` on a CRLF copy exited 0 with
+  `PASS  match`; the fixed module produced one config and exited 1 naming
+  `CRLF line endings — expected LF`. That is the negative control for rows 21-23.
 - **The question this document exists to answer — is a value ever written where a path belongs?**
   **No, measured.** The three credential keys are paths with the documented leaves, the file
   contains no secret-shaped literal, four sentinel secrets exported into the environment never
@@ -353,6 +367,6 @@ rewrite re-emits it verbatim in sorted position. A key outside that tuple is sti
 | # | Defect | Evidence |
 |---|---|---|
 | 1 | **An operator-added `NAMESPACES` was reported as an obsolete key, and `--force` deleted it.** The provisioner honours `NAMESPACES` as a comma list and prefers it over `NAMESPACE` [scripts/bunker-provision.sh:62-67] [scripts/bunker-provision.sh:109-110], but the generator's key set is closed [scripts/bunker_config_gen.py:92-104], so `differences()` called the key obsolete [scripts/bunker_config_gen.py:365-366] and write mode refused, then removed it under `--force` [scripts/bunker_config_gen.py:444-463]. A multi-namespace project therefore could not survive regeneration, and the generator cannot express one — it emits a single `NAMESPACE` [scripts/bunker_config_gen.py:325] | measured (§3 row 22) — **fixed by CF-327**: a hand-added key in `PRESERVED_KEYS` is `SKIP  preserved`, `--check` exits 0, `--force` re-emits it verbatim, and `NOT_A_KEY=1` still reports `obsolete key NOT_A_KEY` (four fixtures in `tests/selftest.sh` section 46; the three preservation arms fail against the pre-fix module). The generator still cannot *emit* a list |
-| 2 | **The emitted `NAMESPACE` is a function of the scope, not of the project.** The agreement is computed over the *selected* rows only [scripts/bunker_config_gen.py:277-308] [scripts/bunker_config_gen.py:553], so one project emits `NAMESPACE=twin` with a disagreement WARN over its full family and `NAMESPACE=other` with a different WARN when scoped to a satellite — exit 0 in both cases, same output path. A first run scoped to a satellite writes a namespace no other lane declares; afterwards only the drift gate stands in the way, and `--force` walks through it | measured (§3 row 21) |
+| 2 | **The emitted `NAMESPACE` was a function of the scope, not of the project.** The agreement was computed over the *selected* rows only [scripts/bunker_config_gen.py:277-308] [scripts/bunker_config_gen.py:553], so one project emitted `NAMESPACE=twin` with a disagreement WARN over its full family and `NAMESPACE=other` with a different WARN when scoped to a satellite — exit 0 in both cases, same output path. A first run scoped to a satellite wrote a namespace no other lane declared; afterwards only the drift gate stood in the way, and `--force` walked through it | measured at `6eea792` (§3 row 21) — **fixed by CF-327**: `rows_by_target()` indexes every registry row by resolved repo target, `run()` gives each group `canonical_rows`, and `namespace_for()` reads that set [scripts/bunker_config_gen.py:297-312] [scripts/bunker_config_gen.py:357-388] [scripts/bunker_config_gen.py:1031-1047] [scripts/bunker_config_gen.py:552]. Section 46 emits four configs (`--project demo`, `--prefix demo`, `--project demo-qa`, `--prefix demo-qa`) that must be byte-identical (`cmp -s`) and all carry `NAMESPACE=demo`, with a different-project negative control that must differ |
 | 3 | **The `repo_disagreement` WARN is unreachable for the CF-091 shape.** When a lane's family key names another project but its `repo_url` names a different clone, both groups derive the same name, so the collision refusal [scripts/bunker_config_gen.py:602-609] fires first and neither group reaches `projects`; the loop written to print the WARN [scripts/bunker_config_gen.py:644-657] never sees them. The measured run produced `FAIL  proj — two repo targets derive this name (…) — refusing to guess` and no `WARN  repo_disagreement` row. Direction is safe — it refuses — but the operator is told about a name collision rather than the registry disagreement the row was written for | measured |
-| 4 | **`--check` cannot distinguish a CRLF config from a clean one.** The file is read with universal newlines [scripts/bunker_config_gen.py:392-394], so a `\r\n` copy parses to the same values and is reported as `PASS  match … 11 keys agree, sha256 f1226cb7623c`, exit 0, with the LF digest; write mode then sees `text == wanted` and never normalises the file [scripts/bunker_config_gen.py:440-442]. Benign for a machine-written file, but "byte-identical" in that row is a claim about the decoded text, not the bytes | measured |
+| 4 | **`--check` could not distinguish a CRLF config from a clean one.** The file was read with universal newlines [scripts/bunker_config_gen.py:392-394], so a `\r\n` copy parsed to the same values and was reported as `PASS  match … 11 keys agree, sha256 f1226cb7623c`, exit 0, with the LF digest; write mode then saw `text == wanted` and never normalised the file [scripts/bunker_config_gen.py:440-442]. Benign for a machine-written file, but "byte-identical" in that row was a claim about the decoded text, not the bytes | measured at `6eea792` — **fixed by CF-327**: both modes open with `newline=""`; `line_ending_problem()` turns CRLF/CR into a named reason for `--check` (`FAIL  drift — … — CRLF line endings — expected LF`, exit 1); `normalise_line_endings()` rewrites LF on write and prints `PASS  normalised` while preserving generated and hand-added lines [scripts/bunker_config_gen.py:530-546] [scripts/bunker_config_gen.py:690-711] [scripts/bunker_config_gen.py:784-843]. Section 46 covers CRLF-on-check, CRLF-on-write, a clean-LF negative control, and CRLF-plus-drift naming both reasons |
