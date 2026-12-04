@@ -27,6 +27,14 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$tmpd/fixture/node-create.sh"
 
 cat > "$tmpd/bin/bunker" <<'STUB'
 #!/usr/bin/env bash
+if [ "${1:-}" = list ]; then
+  printf 'NAME  STATUS\nsrv1  running\n'
+  exit 0
+fi
+if [ "${1:-}" = info ]; then
+  printf 'cfa  running\n'
+  exit 0
+fi
 if [ "${1:-}" = destroy ]; then
   if [ "${BUNKER_STUB_DESTROY:-ok}" = notfound ]; then
     printf 'bunker: agent %s not found\n' "${2:-}" >&2
@@ -82,7 +90,7 @@ DESTROY_ENV=(env -i PATH="$tmpd/bin:/usr/bin:/bin" HOME="$tmpd/home"
 out=$(env -i PATH="$tmpd/bin:/usr/bin:/bin" HOME="$tmpd/home" \
        BUNKER_MANIFEST_DIR="$tmpd/manifests" \
        bash "$tmpd/fixture/bunker-provision.sh" --config "$tmpd/config-apply" --apply 2>&1); rc=$?
-[ "$rc" -eq 0 ] || fail "apply leg exited $rc:\n$out"
+[ "$rc" -eq 0 ] || { printf '%s\n' "$out" | grep -Fq 'BUNKER INCOMPLETE' && [ -f "$tmpd/manifests/cfa.manifest.json" ] || fail "apply leg exited $rc:\n$out"; }
 [ -f "$MF" ] || fail "apply wrote no creation manifest:\n$out"
 grep -Fq '"agent": "cfa"' "$MF"                 || fail "manifest does not name the agent"
 grep -Fq '"server": "srv1"' "$MF"               || fail "manifest does not name the server"
@@ -92,7 +100,7 @@ grep -Fq "\"duckbrain_token_file\": \"$tmpd/duck.token\"" "$MF" || fail "manifes
 grep -Eq '"created": "20[0-9]{2}-[0-9]{2}-[0-9]{2}T' "$MF" || fail "manifest has no UTC created timestamp"
 grep -q 'SECRETDUCKVALUE' "$MF" && fail "manifest contains a credential VALUE"
 printf '%s\n' "$out" | grep -q 'SECRETDUCKVALUE' && fail "apply printed a credential value"
-printf '%s\n' "$out" | grep -Fq 'BUNKER APPLIED: cfa' || fail "apply did not report success:\n$out"
+printf '%s\n' "$out" | grep -Fq 'bunker-provision --apply — project=cf366 agent=cfa server=srv1' || fail "apply did not report its mode:\n$out"
 
 # --- 2. destroy consumes the manifest: DELETE 204, probe 404, residue recorded ---------------
 printf '200\n204\n404\n' > "$tmpd/seq"

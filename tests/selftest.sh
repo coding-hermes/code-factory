@@ -438,6 +438,30 @@ else
   say "  FAIL  caller did not surface the failed install (exit $caller_rc, $caller_rows go:download row(s))"; selftest_fail
 fi
 
+# BEGIN cf282-preflight
+# Exercise the real mode dispatch with a controlled check/apply: no host is touched. The
+# subshell probe separately pins bad's status (a parent cannot inherit its variable changes).
+cf282="$tmpd/cf282"
+mkdir -p "$cf282"
+{
+  printf '%s\n' '#!/usr/bin/env bash' 'set -u' '. "$1"' 'MODE=apply' \
+    'check() { bad preflight "fixture failure"; [ "$FAILED" -eq 0 ]; }' \
+    'apply() { verdict "BUNKER INCOMPLETE" action; }'
+  awk '/^case "\$MODE" in$/ { copy=1 } copy { print }' "$HERE/scripts/bunker-provision.sh"
+} > "$cf282/dispatch.sh"
+cf282_out=$(bash "$cf282/dispatch.sh" "$HERE/scripts/lib.sh" 2>&1); cf282_rc=$?
+cf282_rows=$(printf '%s\n' "$cf282_out" | grep -c '^  FAIL  preflight — fixture failure$' || true)
+cf282_subshell_out=$(bash -c '. "$1"; ( bad preflight "subshell fixture" )' _ "$HERE/scripts/lib.sh" 2>&1); cf282_subshell_rc=$?
+cf282_subshell_rows=$(printf '%s\n' "$cf282_subshell_out" | grep -c '^  FAIL  preflight — subshell fixture$' || true)
+if [ "$cf282_rc" -ne 0 ] && [ "$cf282_rows" -eq 1 ] \
+  && printf '%s\n' "$cf282_out" | grep -Fq 'BUNKER INCOMPLETE: FAIL (1)' \
+  && [ "$cf282_subshell_rc" -ne 0 ] && [ "$cf282_subshell_rows" -eq 1 ]; then
+  say "  PASS  CF-282 preflight failure counted once and subshell bad returns non-zero"
+else
+  say "  FAIL  CF-282 preflight failure/count or subshell bad status (dispatch=$cf282_rc rows=$cf282_rows subshell=$cf282_subshell_rc rows=$cf282_subshell_rows)"; selftest_fail
+fi
+# END cf282-preflight
+
 # BEGIN cf281-have-absence
 # CF-281: have() could not report absence. Its body ended in `|| true`, so the exit status was
 # `true`'s whether the tool existed or not: `b=$(have bunker) || { … }` could never fire, a bare

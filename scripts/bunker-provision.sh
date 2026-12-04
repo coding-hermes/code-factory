@@ -808,10 +808,12 @@ apply() {
   fi
 
   say ""
-  # 9. credential lifecycle (CF-366): the creation manifest. Written only after a fully green
-  #    apply — a manifest is a claim that this provisioning SUCCEEDED, and --destroy trusts it.
-  #    A failed apply writes none, so destroy warns and can only revoke with CRIER_URL re-armed.
-  if [ "$rc" -eq 0 ] && [ "$FAILED" -eq 0 ]; then
+  # 9. credential lifecycle (CF-366): the creation manifest. Written whenever the apply legs
+  #    themselves succeeded, even if the preflight counted FAILs that apply repaired: the
+  #    manifest is what --destroy trusts to revoke, and a node that was actually provisioned
+  #    must never be left untracked just because its preflight was red. The run still exits
+  #    non-zero so the preflight findings are not lost (CF-282).
+  if [ "$rc" -eq 0 ]; then
     write_creation_manifest || rc=1
   fi
   if [ "$rc" -eq 0 ] && [ "$FAILED" -eq 0 ]; then say "BUNKER APPLIED: $AGENT"; else say "BUNKER INCOMPLETE ($FAILED)"; fi
@@ -1095,9 +1097,9 @@ trap 'if [ -n "${GITHUB_APP_TOKEN_TMP:-}" ]; then rm -f "$GITHUB_APP_TOKEN_TMP" 
 case "$MODE" in
   check) check ;;
   apply)
-    # Run the preflight in a SUBSHELL: its bad() rows must not land in this run's FAILED
-    # counter, or a repaired preflight still reports as thirteen failures at the end.
-    ( check >/dev/null 2>&1 ) || note "preflight rows were not all green; --apply repairs what it can"
+    # Keep preflight rows and their count in this shell; a FAIL cannot be discarded just
+    # because apply may repair it. A subsequent run can verify the repaired state.
+    check || note "preflight rows were not all green; --apply repairs what it can"
     apply ;;
   destroy) destroy ;;
 esac

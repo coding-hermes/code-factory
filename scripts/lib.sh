@@ -4,7 +4,7 @@
 
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '  PASS  %s — %s\n' "$1" "$2"; }
-bad()  { printf '  FAIL  %s — %s\n' "$1" "$2"; FAILED=$((FAILED+1)); }
+bad()  { printf '  FAIL  %s — %s\n' "$1" "$2"; FAILED=$((FAILED+1)); return 1; }
 warn() { printf '  WARN  %s — %s\n' "$1" "$2"; WARNED=$((WARNED+1)); }
 note() { printf '  ..    %s\n' "$*"; }
 
