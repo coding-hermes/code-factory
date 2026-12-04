@@ -135,3 +135,23 @@ replacement line read with `sed -n '<n>p'` before it was written:
 Runs: 1813269a FAIL/degraded (tier-1 board drift from sibling landings
 mid-judge; tier-2 5/5 PASS), 132d58ea FAIL/judged (the semantics finding
 above), run 3 pending at the delivery tip.
+
+## Addendum 2 — run dffb2c00 findings and fixes (2026-12-04)
+
+Judge run dffb2c00 at `633c66d1` (FAIL/degraded) caught three real defects
+and one self-defeating criterion:
+
+- REAL: the scratch-file census counted matching LINES (`grep -c` = 6) as
+  files. `grep -oF '$(mktemp' | wc -l` = 8 calls: lines 313 and 359 stage two
+  files each. §2a/§4/§7 and the amendment now say eight scratch files across
+  six call lines.
+- REAL: the no-agent rows cited :47 (the unknown-arg branch); the guard is
+  :51 (`[ -z "$AGENT" ] && { usage; exit 2; }`). Both rows re-pointed.
+- REAL: §1's "What breaks if it lies" bullet cited :218 (the mktemp staging
+  line) for the CF-224 defect; the 000000 explanation comment is :210.
+- CRITERION BUG (mine): the stale-ladder grep `2(0[6-9]|1[0-4])` also matches
+  the now-valid :209/:210 anchors. Re-scoped to `2(0[6-8]|1[1-4])`; the
+  criteria now pin :51 for no-agent and :210 for the CF-224 cite, and split
+  the mktemp line-count (6) from the call-count (8).
+
+Census after fixes: see Status cell. Run 4 pending at the delivery tip.
