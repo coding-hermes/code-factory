@@ -45,7 +45,7 @@ usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
 probe() {  # probe -> prints the http code for this agent's inbox
   local code
-  code=$(curl -s -o /dev/null -m "$TIMEOUT" -w '%{http_code}' "$URL/agents/$AGENT/inbox?limit=1" 2>/dev/null || true)
+  code=$(curl -s -o /dev/null -m "$TIMEOUT" -w '%{http_code}' "$URL/agents/$AGENT/inbox/stats" 2>/dev/null || true)
   printf '%s' "${code:-000}"
 }
 
@@ -71,6 +71,7 @@ say "crier-connect --check — agent=$AGENT url=$URL"
   health=$(curl -s -o /dev/null -m "$TIMEOUT" -w '%{http_code}' "$URL/health" 2>/dev/null || true)
   case "${health:-000}" in
     200) ok "bus_health" "$URL/health -> 200" ;;
+    404) bad "bus_health" "$URL/health -> 404 (ANSWERED-BUT-UNKNOWN: health route not present)" ;;
     *)   bad "bus_health" "$URL/health -> ${health:-000} (bus not answering)" ;;
   esac
 
@@ -89,7 +90,7 @@ say "crier-connect --check — agent=$AGENT url=$URL"
     200) : ;;
     401) inbox_detail="401 (authentication or agent signature refused)" ;;
     403) inbox_detail="403 (owner mismatch or guard refused)" ;;
-    404) inbox_detail="404 (agent is genuinely not registered on the bus)" ;;
+    404) inbox_detail="404 (ANSWERED-BUT-UNKNOWN: agent or route unknown on the bus)" ;;
     000) inbox_detail="000 (no answer: refused, unresolvable or timed out — the URL or the route to it, not the agent)" ;;
     *)   inbox_detail="$code" ;;
   esac
@@ -113,11 +114,11 @@ say "crier-connect --check — agent=$AGENT url=$URL"
   # CONNECTED; with one, the same answer is a WARN and the run reaches the UNVERIFIED verdict
   # below (CF-560). CONNECTED still requires this route to answer 200 (CF-214).
   if [ -z "$inbox_detail" ]; then
-    ok "inbox" "$URL/agents/$AGENT/inbox -> 200"; INBOX_200=1
+    ok "inbox" "$URL/agents/$AGENT/inbox/stats -> 200"; INBOX_200=1
   elif [ "${SIGNED_READ:-0}" -eq 1 ]; then
-    warn "inbox" "$URL/agents/$AGENT/inbox -> $inbox_detail; the node's signed read was accepted, so the unsigned host probe is the only refusal measured"
+    warn "inbox" "$URL/agents/$AGENT/inbox/stats -> $inbox_detail; the node's signed read was accepted, so the unsigned host probe is the only refusal measured"
   else
-    bad "inbox" "$URL/agents/$AGENT/inbox -> $inbox_detail"
+    bad "inbox" "$URL/agents/$AGENT/inbox/stats -> $inbox_detail"
   fi
 
   if [ "${FAILED:-0}" -gt 0 ]; then
@@ -207,10 +208,24 @@ stage() {
 }
 
 apply() {
-  local b tmp
+  local b tmp existing
   say "crier-connect --apply — agent=$AGENT url=$URL"
   b=$(have bunker)
   [ -n "$b" ] || { bad "bunker_cli" "no bunker client on PATH"; return 1; }
+  command -v python3 >/dev/null 2>&1 || { bad "identity" "python3 required to compare node identity"; return 1; }
+  if ! existing=$(timeout 45 "$b" exec --server "$SERVER" "$AGENT" -- bash -lc 'if [ -e "$HOME/.node/crier.json" ]; then cat "$HOME/.node/crier.json"; else printf absent; fi' 2>/dev/null); then
+    bad "identity" "could not read node identity before writing"; return 1
+  fi
+  if printf '%s' "$existing" | python3 -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+    sys.exit(0 if isinstance(data, dict) and all(data.get(k) == v for k, v in zip(("agent", "project", "url"), sys.argv[1:])) else 1)
+except (ValueError, TypeError):
+    sys.exit(1)' "$AGENT" "${PROJECT:-$AGENT}" "$URL"; then
+    ok "identity" "node identity matches; no write needed"
+    check
+    return $?
+  fi
   tmp=$(mktemp); chmod 600 "$tmp"
   printf '{"agent":"%s","project":"%s","url":"%s","connected_at":"%s"}\n' \
     "$AGENT" "${PROJECT:-$AGENT}" "$URL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp"

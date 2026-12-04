@@ -4457,7 +4457,7 @@ cf214_crier() {  # cf214_crier <inbox code>
 cf214_codes=yes
 for cf214_arm in '401|FAIL  inbox — .*-> 401 \(authentication or agent signature refused\)' \
                   '403|FAIL  inbox — .*-> 403 \(owner mismatch or guard refused\)' \
-                  '404|FAIL  inbox — .*-> 404 \(agent is genuinely not registered on the bus\)' \
+                  '404|FAIL  inbox — .*-> 404 \(ANSWERED-BUT-UNKNOWN: agent or route unknown on the bus\)' \
                   '000|FAIL  inbox — .*-> 000 \(no answer: refused, unresolvable or timed out'; do
   cf214_code="${cf214_arm%%|*}"; cf214_want="${cf214_arm#*|}"
   cf214_cout=$(cf214_crier "$cf214_code")
@@ -4565,7 +4565,7 @@ else
   cf560_state="no:prefix-source(git show da309d1f:scripts/bunker-crier-connect.sh)"
 fi
 cf560_green=$(cf560_run "$HERE/scripts/bunker-crier-connect.sh" 401 1); cf560_green_rc=$?
-if printf '%s\n' "$cf560_green" | grep -Fq '  WARN  inbox — http://crier.invalid:8767/agents/demo-node/inbox -> 401' \
+if printf '%s\n' "$cf560_green" | grep -Fq '  WARN  inbox — http://crier.invalid:8767/agents/demo-node/inbox/stats -> 401' \
    && printf '%s\n' "$cf560_green" | grep -Fq '  PASS  signed_read — node-side signed inbox read accepted' \
    && printf '%s\n' "$cf560_green" | grep -Fq 'CRIER: UNVERIFIED — demo-node at http://crier.invalid:8767: signed read succeeded but the required inbox route was not 200' \
    && [ "$cf560_green_rc" -eq 3 ]; then
@@ -4582,7 +4582,7 @@ else
   cf560_state="no:unsigned-read-unverified(exit=$cf560_unsigned_rc)"
 fi
 cf560_gate=$(cf560_run "$HERE/scripts/bunker-crier-connect.sh" 401 0); cf560_gate_rc=$?
-if printf '%s\n' "$cf560_gate" | grep -Fq '  FAIL  inbox — http://crier.invalid:8767/agents/demo-node/inbox -> 401 (authentication or agent signature refused)' \
+if printf '%s\n' "$cf560_gate" | grep -Fq '  FAIL  inbox — http://crier.invalid:8767/agents/demo-node/inbox/stats -> 401 (authentication or agent signature refused)' \
    && printf '%s\n' "$cf560_gate" | grep -Fq 'CRIER: NOT CONNECTED (1)' \
    && [ "$cf560_gate_rc" -eq 1 ]; then
   :
@@ -4594,7 +4594,7 @@ CF214_FIXTURE_CODE=401
 cf560_prov=$(cf214_run --check --project demo --agent demo-node --server demo-server \
   --crier-url http://crier.invalid:8767 2>&1)
 unset BUNKER_FAKE_CRIER_SIGNED CF214_FIXTURE_CODE
-printf '%s\n' "$cf560_prov" | grep -Fq 'WARN  crier — bunker-crier-connect.sh UNVERIFIED: WARN  inbox — http://crier.invalid:8767/agents/demo-node/inbox -> 401' \
+printf '%s\n' "$cf560_prov" | grep -Fq 'WARN  crier — bunker-crier-connect.sh UNVERIFIED: WARN  inbox — http://crier.invalid:8767/agents/demo-node/inbox/stats -> 401' \
   || cf560_state="no:provisioner-unverified-row"
 if [ "$cf560_state" = red-ok ]; then
   say "  PASS  CF-560: signed-read-accepted + route-not-200 reaches 'CRIER: UNVERIFIED — … signed read succeeded but the required inbox route was not 200' (exit 3), the unsigned-read case fires UNVERIFIED with remedies, the provisioner quotes the WARN row, the CF-214 FAIL gate survives, and the pre-fix da309d1f script still reproduces 'CRIER: NOT CONNECTED (1)' exit 1 (red control)"
