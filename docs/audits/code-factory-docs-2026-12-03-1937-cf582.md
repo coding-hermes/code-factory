@@ -1,5 +1,7 @@
 # Docs lane — code-factory-docs-2026-12-03-19-37-20 (CF-582)
 
+ch:trace row=CF-582 spec=docs/handbook/chapters/M9-scheduler.md#20 wave=none:serial test=tests/test_cooldown_policy.py::test_three_failures_clear_within_bound doc=docs/audits/code-factory-docs-2026-12-03-1937-cf582.md prompt=code-factory-docs-2026-12-03-19-37-20 evidence=docs/audits/code-factory-docs-2026-12-03-1937-cf582.md witness=cmd:cf099-prd-drift-probe verdict=none:open-finding commit=4e91bb91 memory=none:not-written
+
 ## Scope
 
 Tick: `code-factory-docs-2026-12-03-19-37-20`.
