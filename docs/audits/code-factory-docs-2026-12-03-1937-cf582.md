@@ -59,6 +59,17 @@ measured: ref=origin/main@4e91bb91 rows=674 events=1198 prd_rows=674 prd_events=
 OK: PRD status block, milestone blockers and layer arms agree with published ref origin/main at 4e91bb91
 ```
 
+## Gate at the published tip
+
+`gitreins guard` on the trace-marker commit `bb2cd850` returned `Tier 1: DEGRADED PASS`
+and `tests (full)` passed. The degraded label is the lint leg skipping because no Python
+file was staged. The guard log ends with:
+
+```text
+SELFTEST: PASS
+EXIT=0
+```
+
 ## Unverified
 
 The direct `bash tests/selftest.sh` invocation was refused before execution by the
@@ -69,4 +80,4 @@ published ref), the three `cf099-snapshot-*` fixture-premise arms, and section 6
 `publish paths` for this report's absolute host path. The publish-path leak is fixed in
 this file and the census arms are repaired by the PRD re-anchor; the direct `cf099`
 probe passes at `4e91bb91` (output above). The full suite was not green at the repair
-commit; this commit's gate is the final full-suite check.
+commit; it is green at `bb2cd850` (above).
