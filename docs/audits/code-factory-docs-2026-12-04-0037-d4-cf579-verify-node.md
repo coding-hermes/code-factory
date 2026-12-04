@@ -115,6 +115,14 @@ contributes an error.
     $ bash -n scripts/node-create.sh
     rc=0
 
+The commit-time GitReins guard ran the full suite (240.4 s):
+`Tier 1: DEGRADED PASS (skips: lint=no staged files)`; secrets clean; tests full PASS. The three
+pre-existing reds at the audited base were repaired in the same commit:
+`cf099-drift` and `cf099-snapshot-green` (PRD census 675 → 676 rows), and `publish paths`
+(`docs/audits/code-factory-docs-2026-12-04-0037-cf584-locator-fix.md` carried one absolute
+host-home path, replaced with `<repo-root>`). Guard log:
+`.gitreins/logs/guard-20261204T080746.655200Z.log`.
+
 ## Boundaries / unverified
 
 - This is a source-versus-document locator correction, not a live gateway probe. No node was
@@ -126,4 +134,4 @@ contributes an error.
 
 ## Markers
 
-ch:trace row=CF-579 spec=docs/THREAT-MODEL.md#existing-controls-and-proof-status wave=none:serial-tick test=none:doc-audit-no-arm doc=docs/THREAT-MODEL.md prompt=none:ephemeral-brief evidence=docs/audits/code-factory-docs-2026-12-04-0037-d4-cf579-verify-node.md witness=none:doc-audit-no-external-witness verdict=none:open-finding commit=none:open memory=/code-factory/tick/docs/2026-12-04-0037
+ch:trace row=CF-579 spec=docs/THREAT-MODEL.md#existing-controls-and-proof-status wave=none:serial-tick test=none:doc-audit-no-arm doc=docs/THREAT-MODEL.md prompt=none:ephemeral-brief evidence=docs/audits/code-factory-docs-2026-12-04-0037-d4-cf579-verify-node.md witness=none:doc-audit-no-external-witness verdict=none:no-judge-run commit=05e80cb64998fde79bf24aa5d0e501a2c9e72b8b memory=/code-factory/tick/docs/2026-12-04-0037
