@@ -103,3 +103,35 @@ All line numbers below are measured at `ef455a6e` (published tip at selection).
 - CF-583 filed: OPERATIONS CF-077 warn table lists 9 verify-node rows against
   the script's 14 `warn` call sites; the three leg-8 sites (:617, :645, :657)
   are missing entirely. Pin drift stays with CF-195.
+
+## Addendum — judge-caught second pass (run 132d58ea, 2026-12-04)
+
+Judge run 132d58ea at `a9676007` failed one derived criterion: locator
+*semantics*. Every cite passed the in-range census, but the CF-270 port
+validation had moved the script's ladder down ~160 lines and the first pass
+had re-pointed only the ladder and usage exits. Re-derived in this pass, each
+replacement line read with `sed -n '<n>p'` before it was written:
+
+- §1 bullets: transport-gap decision `:64/:66` → `:205/:230`; "PASS would be
+  a lie" `:66` → `:231`; CF-224 000000 `:60/:66` → `:210/:230`; 401 bullet
+  `:92/:97` → `:261/:271`; scope `:50/:90` → `:143/:222/:259/:445`.
+- §2a/§2b/§2c contract rows: bunker exec `:50/:57/:68/:107/:109` →
+  `:143/:169/:175/:285/:413/:612`; curl `:62/:90` → `:222/:259/:445`;
+  children `:136/:179` → `:314/:378`; freshness `:131/:133/:135` →
+  `:309/:311/:313`; seed `:172/:174/:179` → `:355/:357/:378`; sha256
+  `:107/:110/:111` → `:285/:287/:289`; helpers → `:145/:175/:318/:321`;
+  fold arms `:181/:182/:183/:191` → `:380/:382/:385/:393`.
+- §3 measured rows: `:71/:73/:74/:79/:81/:82/:85/:86/:92/:93/:97/:98/:102/
+  :107/:111/:112/:114/:133/:148/:150/:183/:189/:192/:194` → the post-CF-270
+  anchors (`:224/:227/:228/:241/:243/:261/:262/:271/:273/:285/:287/:289/
+  :291/:311/:326/:328/:382/:391/:393/:397`).
+- §5 leg rows and §6a/§6c/§7 tables: same map; the `--port` defect row is
+  rewritten from a present-tense hole to the measured CF-270 refusal (exit 2,
+  `verify-node: --port must be digits 1-65535`, no canary file — measured
+  this delivery), and `--transport-address` gets the same digit rule
+  `:106-:113`.
+- Census after the pass: `total=417 distinct=176 unresolved=0` (was 407/185).
+
+Runs: 1813269a FAIL/degraded (tier-1 board drift from sibling landings
+mid-judge; tier-2 5/5 PASS), 132d58ea FAIL/judged (the semantics finding
+above), run 3 pending at the delivery tip.
