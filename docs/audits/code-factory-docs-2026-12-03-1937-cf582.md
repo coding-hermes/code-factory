@@ -1,6 +1,6 @@
 # Docs lane — code-factory-docs-2026-12-03-19-37-20 (CF-582)
 
-ch:trace row=CF-582 spec=docs/handbook/chapters/M9-scheduler.md#20 wave=none:serial test=tests/test_cooldown_policy.py::test_three_failures_clear_within_bound doc=docs/audits/code-factory-docs-2026-12-03-1937-cf582.md prompt=code-factory-docs-2026-12-03-19-37-20 evidence=docs/audits/code-factory-docs-2026-12-03-1937-cf582.md witness=cmd:cf099-prd-drift-probe verdict=none:open-finding commit=4e91bb91 memory=none:not-written
+ch:trace row=CF-582 spec=docs/handbook/chapters/M9-scheduler.md#20 wave=none:serial test=tests/test_cooldown_policy.py::test_three_failures_clear_within_bound doc=docs/audits/code-factory-docs-2026-12-03-1937-cf582.md prompt=code-factory-docs-2026-12-03-19-37-20 evidence=docs/audits/code-factory-docs-2026-12-03-1937-cf582.md witness=cmd:cf099-prd-drift-probe verdict=none:open-finding commit=4e91bb91 memory=/code-factory/tick/docs/2026-12-03-1937-d6
 
 ## Scope
 
@@ -69,6 +69,14 @@ file was staged. The guard log ends with:
 SELFTEST: PASS
 EXIT=0
 ```
+
+## DuckBrain record
+
+Key `/code-factory/tick/docs/2026-12-03-1937-d6`, id
+`7acc6fd5-0553-43d2-be11-69f44ec01f85`. The POST returned 201 and the
+namespace-scoped exact-key read returned the same id; the `default` namespace
+control returned 404. The record names commits `4e91bb91`, `6fe61550`, `bb2cd850`
+and tip `7eb225ef`.
 
 ## Unverified
 
