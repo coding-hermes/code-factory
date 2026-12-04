@@ -21,7 +21,7 @@ None. Every corrected citation was verified by reading the live code at the cite
 ## Verification commands
 
 ```bash
-cd /home/kara/code-factory
+cd ~/code-factory
 # 1. Master doc check — unit 14 passes
 python3 scripts/master_doc_check.py --repo . --only 14- --strict
 # output: VERIFIED ok, MASTER-DOC: PASS
