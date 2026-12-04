@@ -66,6 +66,19 @@ bytes are a pure function of the registry row set and the flags. A second run
 prints `unchanged` per file and writes nothing; a file whose bytes differ is
 never rewritten without `--force`, and the row names the keys that differ.
 
+Preserved keys (CF-327): `bunker-provision.sh` parses a wider grammar than this
+generator emits — `NAMESPACES` (a comma list that wins over `NAMESPACE`),
+`CRIER_URL`, `DUCKBRAIN_URL`, `GITHUB_AUTH_MODE`, `GIT_AUTHOR_*`, the extra
+`*_FILE` paths and the `CONFIG_SET_*` scalars (`scripts/bunker-provision.sh`
+:156-167). An operator adds those by hand — this tool's own note tells them to
+for the three host facts — so a config carrying one is NOT drift: `--check`
+prints a `SKIP  preserved` row naming the key and the value it measured,
+`--force` re-emits the key verbatim in sorted position, and a file whose only
+byte difference is where the operator put those lines is left exactly as
+written. A key neither side knows is still `obsolete key <KEY>`. Only the target
+`<project>.conf` is ever written, so its siblings (a `.rej` from a failed patch,
+say) survive a `--force` run untouched.
+
 Usage:
   scripts/bunker_config_gen.py --server <bunker-host> --prefix code-factory
   scripts/bunker_config_gen.py --server <s> --project code-factory --dry-run
@@ -120,6 +133,29 @@ CONFIG_KEYS = (
     "TTL",
 )
 AGENT_PREFIX = "cf-"
+# Keys `bunker-provision.sh` parses and honours but this generator does not emit
+# (scripts/bunker-provision.sh:156-167 — the consumer's allowlist minus CONFIG_KEYS).
+# NAMESPACES is the one that changes behaviour, because it wins over NAMESPACE; the
+# rest are host facts, identity and config.yaml scalars an operator fills in per node.
+# A hand-added one of these is operator config, never a key this tool may delete.
+PRESERVED_KEYS = (
+    "CRIER_AGENT_KEY_FILE",
+    "CRIER_AUTH_TOKEN_FILE",
+    "CRIER_URL",
+    "CONFIG_SET_AGENT_MAX_ITERATIONS",
+    "CONFIG_SET_GATEWAY_BIND",
+    "CONFIG_SET_GATEWAY_PORT",
+    "CONFIG_SET_MODEL_NAME",
+    "CONFIG_SET_MODEL_PROVIDER",
+    "DUCKBRAIN_URL",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_AUTHOR_NAME",
+    "GIT_CO_AUTHOR",
+    "GITHUB_APP_ENV_FILE",
+    "GITHUB_AUTH_MODE",
+    "NAMESPACES",
+    "NODE_ENV_FILE",
+)
 DEFAULT_REF = "main"
 DEFAULT_HARNESS = "hermes"
 DEFAULT_TTL = "6h"
@@ -486,14 +522,68 @@ def build_config(project: str, group: dict, opts: argparse.Namespace) -> dict:
     return values
 
 
-def render(values: dict) -> str:
+def carried(existing: dict) -> dict:
+    """The hand-added keys a run must not lose: the provisioner honours them.
+
+    `bunker-provision.sh` parses a wider grammar than this generator emits
+    (scripts/bunker-provision.sh:156-167), so a config carrying `NAMESPACES=demo,coder`
+    is a config doing something this tool cannot express — not a config with a stale
+    key. Returns the key/value pairs verbatim, in every case: what an operator wrote
+    with a comma list, a host URL or an identity is not this tool's to normalise.
+    """
+    return {key: value for key, value in existing.items() if key in PRESERVED_KEYS}
+
+
+def render(values: dict, added: Optional[dict] = None) -> str:
+    """The emitted config text: the generated keys plus the breadth the operator added.
+
+    A carried key is written verbatim and in sorted position; a generated key always
+    wins, so a carried entry can never smuggle a value the generator owns.
+    """
+    merged = dict(added or {})
+    merged.update(values)
     lines = [
         "# bunker-provision config — generated from the scheduler registry by",
         "# scripts/bunker_config_gen.py. Regenerate it; do not hand-edit.",
     ]
-    for key in sorted(values):
-        lines.append(f"{key}={values[key]}")
+    for key in sorted(merged):
+        lines.append(f"{key}={merged[key]}")
     return "\n".join(lines) + "\n"
+
+
+def without_carried(text: str, added: dict) -> str:
+    """`text` minus the hand-added KEY=VALUE lines, so their POSITION is not drift.
+
+    An operator appends `NAMESPACES=` below the sorted block, which is where a person
+    would put it. Dropping those lines from both sides of the comparison keeps the
+    generator's own key order a requirement while the hand-added breadth costs nothing.
+    """
+    kept = []
+    for line in text.splitlines(keepends=True):
+        match = re.match(r"^([A-Z_][A-Z0-9_]*)=", line)
+        if match and match.group(1) in added:
+            continue
+        kept.append(line)
+    return "".join(kept)
+
+
+def preserved_rows(path: str, added: dict) -> None:
+    """One row per hand-added key: measured, and named as not this tool's to delete."""
+    for key, value in sorted(added.items()):
+        if value:
+            row(
+                "SKIP",
+                "preserved",
+                f"{path} — {key}={value} — hand-added, honoured by "
+                "bunker-provision.sh; not drift",
+            )
+        else:
+            row(
+                "WARN",
+                "preserved",
+                f"{path} — {key}= is empty, so the provisioner falls back to "
+                "NAMESPACE; left as written",
+            )
 
 
 def parse_config(text: str) -> tuple:
@@ -509,14 +599,22 @@ def parse_config(text: str) -> tuple:
     return values, ""
 
 
-def differences(existing: dict, expected: dict) -> list:
-    """Every key that differs, from either side, in a deterministic order."""
+def differences(existing: dict, expected: dict, added: Optional[dict] = None) -> list:
+    """Every key that differs, from either side, in a deterministic order.
+
+    A hand-added key the provisioner honours is not a difference: it is re-emitted
+    verbatim, so reporting it as `obsolete` would be the tool proposing to delete
+    operator config (CF-327). A key neither side knows is still obsolete.
+    """
+    carried_keys = added or {}
     out = []
     for key in sorted(set(existing) | set(expected)):
         have, want = existing.get(key), expected.get(key)
         if have == want:
             continue
         if key not in expected:
+            if key in carried_keys:
+                continue
             out.append(f"obsolete key {key}")
         elif key not in existing:
             out.append(f"missing key {key}")
@@ -538,7 +636,6 @@ def atomic_write(path: str, text: str) -> None:
 def check_mode(configs: list, opts: argparse.Namespace) -> int:
     drifted = 0
     for project, values, path, gateways in configs:
-        wanted = render(values)
         if not os.path.exists(path):
             row("FAIL", "missing", f"{path} — no config; run without --check")
             drifted += 1
@@ -551,9 +648,13 @@ def check_mode(configs: list, opts: argparse.Namespace) -> int:
             drifted += 1
             continue
         existing, shape = parse_config(text)
-        reasons = ([shape] if shape else []) + differences(existing, values)
+        added = carried(existing)
+        wanted = render(values, added)
+        preserved_rows(path, added)
+        reasons = ([shape] if shape else []) + differences(existing, values, added)
         if text != wanted and not reasons:
-            reasons = ["byte difference only (comments or key order)"]
+            if without_carried(text, added) != without_carried(wanted, added):
+                reasons = ["byte difference only (comments or key order)"]
         if reasons:
             row("FAIL", "drift", f"{path} — {'; '.join(reasons)}")
             drifted += 1
@@ -624,7 +725,6 @@ def print_configs(configs: list) -> None:
 def write_mode(configs: list, opts: argparse.Namespace) -> int:
     written = unchanged = drifted = 0
     for project, values, path, gateways in configs:
-        wanted = render(values)
         try:
             with open(path, encoding="utf-8") as handle:
                 text = handle.read()
@@ -634,12 +734,28 @@ def write_mode(configs: list, opts: argparse.Namespace) -> int:
             row("FAIL", "unreadable", f"{path} — {exc}")
             drifted += 1
             continue
+        existing, shape = parse_config(text) if text is not None else ({}, "")
+        added = carried(existing)
+        wanted = render(values, added)
+        preserved_rows(path, added)
         if text == wanted:
             row("PASS", "unchanged", f"{path} — byte-identical, sha256 {digest(text)}")
             unchanged += 1
+        elif text is not None and without_carried(text, added) == without_carried(
+            wanted, added
+        ):
+            # every generated key agrees and the only byte difference is where the
+            # operator put the hand-added lines — rewriting would move them for no
+            # gain, so the file is left exactly as written
+            row(
+                "PASS",
+                "unchanged",
+                f"{path} — {len(values)} keys agree, "
+                f"{counts(len(added), 'hand-added key')} carried, no rewrite needed",
+            )
+            unchanged += 1
         elif text is not None and not opts.force:
-            existing, shape = parse_config(text)
-            reasons = ([shape] if shape else []) + differences(existing, values)
+            reasons = ([shape] if shape else []) + differences(existing, values, added)
             if not reasons:
                 reasons = ["byte difference only (comments or key order)"]
             row(

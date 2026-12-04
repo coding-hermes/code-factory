@@ -5946,6 +5946,65 @@ else
   say "  FAIL  --force did not restore the file (rewrite exit $rc, check exit $rc2)"; selftest_fail
   printf '%s\n' "$out2" | sed 's/^/    | /'
 fi
+# CF-327: `NAMESPACES` is a key the PROVISIONER honours and prefers over `NAMESPACE`, so a
+# hand-added list changes which DuckBrain namespaces the node gets. The generator emitted no
+# such key, so it called a hand-added one `obsolete key NAMESPACES` and `--force` deleted it.
+# Each arm below drives the real tool against a hand-edited file. The first can red on the old
+# behaviour (exit 1 + `obsolete key NAMESPACES`), the second is the required `cmp` proof that
+# `--force` deleted nothing, the third exercises the write path for real with a drifted SERVER
+# and proves the hand-added keys and a `.rej` sibling survive, and the fourth keeps the
+# exemption honest: a key NEITHER side honours is still obsolete.
+cp "$tmpd/out/demo.conf" "$tmpd/gen.conf"
+printf 'NAMESPACES=demo,coder\nCRIER_URL=https://bus.example.invalid:8767\n' >> "$tmpd/out/demo.conf"
+cp "$tmpd/out/demo.conf" "$tmpd/hand-added.conf"
+out=$(gen "$tmpd/ok.db" "$tmpd/out" --check 2>&1); rc=$?
+if [ "$rc" -eq 0 ] \
+  && printf '%s\n' "$out" | grep -q '  SKIP  preserved — .*/demo.conf — NAMESPACES=demo,coder — hand-added' \
+  && printf '%s\n' "$out" | grep -q '  SKIP  preserved — .*/demo.conf — CRIER_URL=https://bus.example.invalid:8767 — hand-added' \
+  && ! printf '%s\n' "$out" | grep -q 'obsolete key NAMESPACES' \
+  && ! printf '%s\n' "$out" | grep -q '  FAIL' \
+  && printf '%s\n' "$out" | grep -q 'BUNKER-CONFIG: PASS — 1 config checked, no drift'; then
+  say "  PASS  a hand-added NAMESPACES is SKIPPED as preserved, never 'obsolete', exit $rc"
+else
+  say "  FAIL  --check called a hand-added NAMESPACES obsolete or drifted (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+
+out=$(gen "$tmpd/ok.db" "$tmpd/out" --force 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && cmp -s "$tmpd/hand-added.conf" "$tmpd/out/demo.conf" \
+  && printf '%s\n' "$out" | grep -q '2 hand-added keys carried, no rewrite needed'; then
+  say "  PASS  --force on a hand-edited config rewrites nothing: cmp proves the bytes survived, exit $rc"
+else
+  say "  FAIL  --force rewrote a config carrying a hand-added NAMESPACES (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+
+grep -E '^(NAMESPACES|CRIER_URL)=' "$tmpd/out/demo.conf" | LC_ALL=C sort > "$tmpd/carried.before"
+sed -i 's/^SERVER=.*/SERVER=other-host/' "$tmpd/out/demo.conf"
+printf 'patch residue\n' > "$tmpd/out/demo.conf.rej"
+out=$(gen "$tmpd/ok.db" "$tmpd/out" --force 2>&1); rc=$?
+grep -E '^(NAMESPACES|CRIER_URL)=' "$tmpd/out/demo.conf" | LC_ALL=C sort > "$tmpd/carried.after"
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '  PASS  rewrote — .*/demo.conf — 11 keys' \
+  && grep -qx 'SERVER=bunker-01' "$tmpd/out/demo.conf" \
+  && [ "$(wc -l < "$tmpd/carried.after")" -eq 2 ] \
+  && cmp -s "$tmpd/carried.before" "$tmpd/carried.after" \
+  && [ -f "$tmpd/out/demo.conf.rej" ] && grep -qx 'patch residue' "$tmpd/out/demo.conf.rej"; then
+  say "  PASS  a --force rewrite for a drifted SERVER keeps NAMESPACES + CRIER_URL verbatim and leaves the .rej"
+else
+  say "  FAIL  --force lost the hand-added keys or deleted a sibling .rej (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+  cat "$tmpd/out/demo.conf" | sed 's/^/    | /'
+fi
+
+printf 'NOT_A_CONFIG_KEY=1\n' >> "$tmpd/out/demo.conf"
+out=$(gen "$tmpd/ok.db" "$tmpd/out" --check 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'obsolete key NOT_A_CONFIG_KEY' \
+  && ! printf '%s\n' "$out" | grep -q 'obsolete key NAMESPACES'; then
+  say "  PASS  a key neither side honours is still 'obsolete' — the exemption is a list, not a blanket"
+else
+  say "  FAIL  the preserved-key exemption swallowed an unknown key (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
 rm -rf "$tmpd"
 # BEGIN cf244-node-freshness
 say "47. a node checkout freshness check can go RED: drift and a local edit are named (CF-244)"
