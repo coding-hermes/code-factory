@@ -1205,3 +1205,4 @@
 {"id": 1205, "timestamp": "2026-12-05T00:50:42Z", "event_type": "task_updated", "task_id": "CF-213", "actor": "foreman", "detail": "{\"title\":\"CF-213 residual: the landing script ships and is tested, but no production caller invokes it or records the landed sha\"}"}
 {"id": 1206, "timestamp": "2026-12-05T01:12:31Z", "event_type": "task_created", "task_id": "INT-CI-20261205-01", "actor": "foreman", "detail": "{\"id\":\"INT-CI-20261205-01\",\"status\":\"pending\"}"}
 {"id": 1207, "timestamp": "2026-12-05T11:05:23Z", "event_type": "task_created", "task_id": "INT-CI-20261205-02", "actor": "foreman", "detail": "{\"id\":\"INT-CI-20261205-02\",\"status\":\"pending\"}"}
+{"id": 1208, "timestamp": "2026-12-05T18:37:47Z", "event_type": "task_completed", "task_id": "INT-CI-20261205-02", "actor": "foreman", "detail": "{\"status\":\"complete\",\"evidence_run_id\":\"d754f991\"}"}
