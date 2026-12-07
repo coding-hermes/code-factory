@@ -11,6 +11,23 @@ This probe is the standing recurrence instrument. It runs ONE bare one-shot
 spawn, classifies the result, appends a dated record, and exits non-zero on
 refusal so a scheduled runner (cron) accumulates evidence instead of silence.
 
+Binary resolution (CF-565): the probe does NOT trust the caller's PATH. The
+scheduled cron runner inherits a minimal environment whose PATH misses
+`~/.local/bin`, so every early firing minted rc=127 "hermes not found on PATH"
+records instead of measuring. Resolution order:
+
+  1. ``HERMES_BIN`` — absolute path to the hermes launcher; when set it must
+     be an existing executable file, else the probe records a resolution
+     failure (no silent fall-through to other candidates).
+  2. ``hermes`` on ``$PATH`` (the pre-CF-565 behaviour, preserved for
+     interactive callers).
+  3. Well-known fleet install locations: ``~/.local/bin/hermes`` (the
+     documented launcher wrapper), then the real binary inside the
+     hermes-agent checkout behind that wrapper.
+
+Each record names the resolved binary and how it was found
+(``resolved_via``), so a scheduled record proves which arm fired.
+
 Classification is deliberately conservative: an answer only counts when the
 child exits 0 AND the answer text arrives. A spawn that returns nothing at the
 timeout is a retry loop on a wedged admission path, not a slow model, and it is
@@ -49,6 +66,37 @@ echo "Error: Gateway connection failed; no local fallback" >&2
 exit 1
 """
 STORE_CANDIDATES = ("state.db", "state.db-wal")
+NOT_FOUND = "hermes not found on PATH"
+
+
+def hermes_fallback_candidates() -> tuple[Path, ...]:
+    """Well-known install locations tried after $PATH (CF-565)."""
+    hermes_home = Path(os.environ.get("HERMES_HOME") or (Path.home() / ".hermes"))
+    return (
+        Path.home() / ".local" / "bin" / "hermes",
+        hermes_home / "hermes-agent" / ".hermes" / "bin" / "hermes",
+    )
+
+
+def resolve_binary() -> tuple[str | None, str]:
+    """Locate the hermes launcher without trusting the caller's PATH.
+
+    Returns ``(executable_or_None, how_it_was_resolved)``. The second element
+    is recorded verbatim so a scheduled record proves which arm fired.
+    """
+    override = os.environ.get("HERMES_BIN")
+    if override:
+        path = Path(override).expanduser()
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path), f"HERMES_BIN={override}"
+        return None, f"HERMES_BIN={override} (not an executable file)"
+    found = shutil.which("hermes")
+    if found:
+        return found, "PATH"
+    for candidate in hermes_fallback_candidates():
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate), f"fallback:{candidate}"
+    return None, "PATH+fallbacks"
 
 
 def store_sizes() -> dict:
@@ -74,11 +122,11 @@ def classify(rc: int, text: str) -> str:
 
 
 def run_probe(timeout: int, path_prefix: str | None = None) -> dict:
-    exe = (
-        shutil.which("hermes", path=path_prefix)
-        if path_prefix
-        else shutil.which("hermes")
-    )
+    if path_prefix:
+        exe = shutil.which("hermes", path=path_prefix)
+        resolved_via = f"PATH({path_prefix})"
+    else:
+        exe, resolved_via = resolve_binary()
     env = dict(os.environ)
     if path_prefix:
         env["PATH"] = path_prefix + os.pathsep + env.get("PATH", "")
@@ -115,6 +163,8 @@ def run_probe(timeout: int, path_prefix: str | None = None) -> dict:
         "host": os.uname().nodename,
         "model": DEFAULT_MODEL,
         "provider": DEFAULT_PROVIDER,
+        "binary": exe,
+        "resolved_via": resolved_via,
         "rc": rc,
         "outcome": classify(rc, text),
         "elapsed_s": round(time.time() - started, 1),
