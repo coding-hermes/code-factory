@@ -10829,6 +10829,130 @@ else
 fi
 rm -rf "$cf284"
 
+# --- CF-563: a board append without a PRD re-anchor must not be pushable onto main ---
+# Recurring incident class (a33d95d8, 62dc239c): a board commit appends rows/events to
+# .coding-hermes/board/ and lands with the newest **Status census block in docs/PRD-code-factory.md
+# describing the PREVIOUS board, so hosted CI's section-39 census arms go red after the push.
+# The cure is pre-push, not post-merge: scripts/pre-push-census-check.sh reads the newest census
+# block at the pushed tree, counts the board the SAME tree carries (non-blank parseable JSONL rows
+# in tasks.jsonl + events.jsonl plus the distinct task-status histogram) and refuses the push with
+# both sets of counts named. scripts/install-hooks.sh wires it into .git/hooks/pre-push.
+say "82. pre-push census gate refuses a board append without a PRD re-anchor (CF-563)"
+cf563=$(mktemp -d)
+# a. the gate and the installer parse
+if bash -n "$HERE/scripts/pre-push-census-check.sh" && bash -n "$HERE/scripts/install-hooks.sh"; then
+  say "  PASS  a. bash -n clean: scripts/pre-push-census-check.sh, scripts/install-hooks.sh"
+else
+  say "  FAIL  a. bash -n: the census gate or the hook installer does not parse"; selftest_fail
+fi
+# b. the live gate on this checkout's own HEAD — PRD census vs the board HEAD carries
+cf563_live="$(bash "$HERE/scripts/pre-push-census-check.sh" --repo "$HERE" --ref HEAD 2>&1)"; cf563_live_rc=$?
+if [ "$cf563_live_rc" -eq 0 ] \
+   && [[ "$cf563_live" == *'PASS'*'CF-563 census gate'* ]] \
+   && [[ "$cf563_live" == *'task rows'* ]] && [[ "$cf563_live" == *'events'* ]]; then
+  say "  PASS  b. live HEAD: $(printf '%s' "$cf563_live" | head -1 | sed 's/^  //')"
+else
+  say "  FAIL  b. live HEAD census disagrees with the board it carries (exit $cf563_live_rc) — re-anchor docs/PRD-code-factory.md before pushing"
+  selftest_fail
+  printf '%s\n' "$cf563_live" | sed 's/^/    | /'
+fi
+# c+d. red proof on a scratch branch inside a temp git worktree: replay the incident and show the
+# gate refusing it BEFORE the push, then passing once the census is re-anchored. Deterministic
+# temp-dir fixture; everything is cleaned up below.
+git init -q "$cf563/repo"
+git -C "$cf563/repo" config user.email cf563@selftest
+git -C "$cf563/repo" config user.name cf563-selftest
+mkdir -p "$cf563/repo/docs" "$cf563/repo/.coding-hermes/board" "$cf563/repo/scripts"
+cp "$HERE/scripts/pre-push-census-check.sh" "$HERE/scripts/lib.sh" "$cf563/repo/scripts/"
+cat > "$cf563/repo/docs/PRD-code-factory.md" <<'CF563_PRD'
+# PRD
+**Status 2026-12-07T00:00Z (board at this commit — 2 task rows, 3 events: 1 complete, 0 in_progress, 0 blocked, 1 pending): NOT MET.**
+CF563_PRD
+printf '{"id":"CF-001","status":"complete"}\n{"id":"CF-002","status":"pending"}\n' > "$cf563/repo/.coding-hermes/board/tasks.jsonl"
+printf '{"id":"e1"}\n{"id":"e2"}\n{"id":"e3"}\n' > "$cf563/repo/.coding-hermes/board/events.jsonl"
+git -C "$cf563/repo" add docs/PRD-code-factory.md .coding-hermes/board scripts
+git -C "$cf563/repo" commit -qm "fixture: consistent tree (CF-563)"
+git -C "$cf563/repo" worktree add -q -b scratch "$cf563/wt" HEAD
+cf563_base_ok="$(bash "$cf563/repo/scripts/pre-push-census-check.sh" --repo "$cf563/repo" --ref HEAD 2>&1)"; cf563_base_rc=$?
+if [ "$cf563_base_rc" -eq 0 ] && [[ "$cf563_base_ok" == *'PASS'*'2 task rows / 3 events'* ]]; then
+  say "  PASS  c. consistent fixture tree passes: $(printf '%s' "$cf563_base_ok" | head -1 | sed 's/^  //')"
+else
+  say "  FAIL  c. consistent fixture tree did not pass (exit $cf563_base_rc)"; selftest_fail
+  printf '%s\n' "$cf563_base_ok" | sed 's/^/    | /'
+fi
+printf '{"id":"e4"}\n' >> "$cf563/wt/.coding-hermes/board/events.jsonl"
+git -C "$cf563/wt" add .coding-hermes/board/events.jsonl
+git -C "$cf563/wt" commit -qm "chore(board): append one event without re-anchoring (CF-563 replay)"
+cf563_scratch_tip="$(git -C "$cf563/wt" rev-parse HEAD)"
+cf563_red="$(bash "$cf563/repo/scripts/pre-push-census-check.sh" --repo "$cf563/repo" --ref "$cf563_scratch_tip" 2>&1)"; cf563_red_rc=$?
+if [ "$cf563_red_rc" -eq 1 ] \
+   && [[ "$cf563_red" == *'FAIL  CF-563 census gate'* ]] \
+   && [[ "$cf563_red" == *'PRD says 2 task rows / 3 events'* ]] \
+   && [[ "$cf563_red" == *'board carries 2 task rows / 4 events'* ]]; then
+  say "  PASS  d. append-without-re-anchor REFUSED with both counts named: $(printf '%s' "$cf563_red" | head -1 | sed 's/^  //')"
+else
+  say "  FAIL  d. the un-anchored append was not refused with both counts (exit $cf563_red_rc) — the failure path is decoration"
+  selftest_fail
+  printf '%s\n' "$cf563_red" | sed 's/^/    | /'
+fi
+sed -i 's/3 events/4 events/' "$cf563/wt/docs/PRD-code-factory.md"
+git -C "$cf563/wt" add docs/PRD-code-factory.md
+git -C "$cf563/wt" commit -qm "docs: re-anchor the census to the appended board (CF-563)"
+cf563_re_tip="$(git -C "$cf563/wt" rev-parse HEAD)"
+cf563_green="$(bash "$cf563/repo/scripts/pre-push-census-check.sh" --repo "$cf563/repo" --ref "$cf563_re_tip" 2>&1)"; cf563_green_rc=$?
+if [ "$cf563_green_rc" -eq 0 ] && [[ "$cf563_green" == *'PASS'*'2 task rows / 4 events'* ]]; then
+  say "  PASS  e. the same branch with the census re-anchored passes: $(printf '%s' "$cf563_green" | head -1 | sed 's/^  //')"
+else
+  say "  FAIL  e. the re-anchored tree did not pass (exit $cf563_green_rc)"; selftest_fail
+  printf '%s\n' "$cf563_green" | sed 's/^/    | /'
+fi
+printf '{"id":"CF-002","status":"complete"}\n' > "$cf563/wt/.coding-hermes/board/tasks.jsonl"
+git -C "$cf563/wt" add .coding-hermes/board/tasks.jsonl
+git -C "$cf563/wt" commit -qm "chore(board): flip a status without re-anchoring (CF-563)"
+cf563_flip_tip="$(git -C "$cf563/wt" rev-parse HEAD)"
+cf563_flip="$(bash "$cf563/repo/scripts/pre-push-census-check.sh" --repo "$cf563/repo" --ref "$cf563_flip_tip" 2>&1)"; cf563_flip_rc=$?
+if [ "$cf563_flip_rc" -eq 1 ] && [[ "$cf563_flip" == *'FAIL  CF-563 census gate'* ]] \
+   && [[ "$cf563_flip" == *'PRD says 2 task rows / 4 events'* ]] \
+   && [[ "$cf563_flip" == *'board carries 1 task rows / 4 events'* ]]; then
+  say "  PASS  f. a status histogram drift is refused at equal totals: $(printf '%s' "$cf563_flip" | head -1 | sed 's/^  //')"
+else
+  say "  FAIL  f. the status-flip was not refused (exit $cf563_flip_rc)"; selftest_fail
+  printf '%s\n' "$cf563_flip" | sed 's/^/    | /'
+fi
+# g. the wiring is verifiable from the tree, not prose: install the hook into the fixture repo and
+# drive the hook protocol — the SAME append is refused through the installed hook and passes once
+# re-anchored; a non-main ref is ungated; the installer is idempotent.
+cf563_install="$(bash "$HERE/scripts/install-hooks.sh" --repo "$cf563/repo" 2>&1)"; cf563_install_rc=$?
+if [ "$cf563_install_rc" -eq 0 ] && [[ "$cf563_install" == *'PASS'*'pre-push hook installed'* ]]; then
+  say "  PASS  g. installer wires .git/hooks/pre-push: $(printf '%s' "$cf563_install" | head -1 | sed 's/^  //')"
+else
+  say "  FAIL  g. installer did not install the pre-push hook (exit $cf563_install_rc)"; selftest_fail
+  printf '%s\n' "$cf563_install" | sed 's/^/    | /'
+fi
+cf563_hook_red="$(cd "$cf563/repo" && printf 'refs/heads/main %s refs/heads/main %s\n' \
+  "$cf563_scratch_tip" "$cf563_scratch_tip" | bash .git/hooks/pre-push 2>&1)"; cf563_hook_red_rc=$?
+cf563_hook_green="$(cd "$cf563/repo" && printf 'refs/heads/main %s refs/heads/main %s\n' \
+  "$cf563_re_tip" "$cf563_re_tip" | bash .git/hooks/pre-push 2>&1)"; cf563_hook_green_rc=$?
+cf563_hook_other="$(cd "$cf563/repo" && printf 'refs/heads/feature %s refs/heads/feature %s\n' \
+  "$cf563_scratch_tip" "$cf563_scratch_tip" | bash .git/hooks/pre-push 2>&1)"; cf563_hook_other_rc=$?
+if [ "$cf563_hook_red_rc" -eq 1 ] && [[ "$cf563_hook_red" == *'board carries 2 task rows / 4 events'* ]] \
+   && [ "$cf563_hook_green_rc" -eq 0 ] && [[ "$cf563_hook_green" == *'PASS'* ]] \
+   && [ "$cf563_hook_other_rc" -eq 0 ]; then
+  say "  PASS  h. through the installed hook: un-anchored main push refused (rc=1, board 4 vs PRD 3 events), re-anchored push passes (rc=0), non-main ref ungated"
+else
+  say "  FAIL  h. hook protocol (red rc=$cf563_hook_red_rc, green rc=$cf563_hook_green_rc, other rc=$cf563_hook_other_rc)"; selftest_fail
+  printf '%s\n' "$cf563_hook_red" "$cf563_hook_green" | sed 's/^/    | /'
+fi
+cp "$cf563/repo/.git/hooks/pre-push" "$cf563/hook.before"
+bash "$HERE/scripts/install-hooks.sh" --repo "$cf563/repo" >"$cf563/reinstall" 2>&1
+if diff -q "$cf563/hook.before" "$cf563/repo/.git/hooks/pre-push" >/dev/null 2>&1; then
+  say "  PASS  i. installer is idempotent: a second run leaves the hook byte-identical"
+else
+  say "  FAIL  i. second installer run changed the hook (AGENTS.md rule 5)"; selftest_fail
+  diff "$cf563/hook.before" "$cf563/repo/.git/hooks/pre-push" | sed 's/^/    | /'
+fi
+rm -rf "$cf563"
+
 cf162_section
 say ""
 [ "$fails" -eq 0 ] && finish 0 || finish 1
