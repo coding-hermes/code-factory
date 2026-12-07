@@ -342,15 +342,22 @@ spec_declared() {  # the §5 table's variable names, in the spec's own order
 }
 
 declared_drift() {  # every disagreement between the spec's set and the set this battery sends
-  local v
+  # CF-550: under `set -o pipefail`, a decision pipe `producer | grep -q` returns 141 when the
+  # match succeeds — `grep -q` exits on its first match and the producer can then die of SIGPIPE
+  # before its write completes — so a race decides whether a MATCH reads as a miss. Every
+  # verdict-bearing grep in this battery therefore matches a here-string: no producer pipe
+  # exists, so the verdict depends only on the bytes, never on a write race.
+  local v declared sent
+  declared="$(spec_declared)"
+  sent="$(printf '%s\n' "${CONTRACT_VARS[@]}")"
   for v in "${CONTRACT_VARS[@]}"; do
-    spec_declared | grep -qx -- "$v" \
+    grep -qx -- "$v" <<<"$declared" \
       || printf 'this battery checks %s, which §5 does not declare; ' "$v"
   done
   while read -r v; do
-    printf '%s\n' "${CONTRACT_VARS[@]}" | grep -qx -- "$v" \
+    grep -qx -- "$v" <<<"$sent" \
       || printf '§5 declares %s and this battery drops it; ' "$v"
-  done < <(spec_declared)
+  done <<<"$declared"
 }
 
 vars_value() {  # the synthetic value this battery sends for one declared variable
@@ -412,7 +419,7 @@ leg_memory() {  # <id> — shared I3 writer/readback and adapter export contract
     --harness "$id" --harness-version "$version" --model-requested "$model" --model-served "$model" \
     --provider-binding native --commit "$commit" --tick - --board-row CF-330 --node fixture-node \
     --outcome FAIL 2>&1)"; rc=$?
-  if [ "$rc" -ne 0 ] || ! printf '%s\n' "$out" | grep -q '^PASS memory.records — R1 then R2 written/read back; outcome FAIL$' \
+  if [ "$rc" -ne 0 ] || ! grep -q '^PASS memory.records — R1 then R2 written/read back; outcome FAIL$' <<<"$out" \
     || ! grep -q '"outcome":"FAIL"' "$r1_backend" || ! grep -q '"outcome":"FAIL"' "$r2_backend"; then
     emit "$id" memory FAIL "R1/R2 fixture export or FAIL readback failed — $out"
     return 0
@@ -477,14 +484,14 @@ leg_vars() {  # <id> <adapter file>
     [ "$rc" -eq 0 ] || problems="$problems $mode exited $rc on the full set (want 0);"
   else
     [ "$rc" -ne 2 ] || problems="$problems $mode refused the full set (exit $rc);"
-    if printf '%s\n' "$out" | grep -q '^  FAIL  contract:'; then
+    if grep -q '^  FAIL  contract:' <<<"$out"; then
       problems="$problems $mode refused a contract row: $(printf '%s\n' "$out" | awk 'index($0,"  FAIL  contract:")==1' | head -1 | sed 's/^  FAIL  //;s/ — .*//');"
     fi
   fi
 
   # (c) nothing is accepted and then silently dropped: every declared name is recorded by the run.
   while read -r v; do
-    printf '%s\n' "$out" | grep -q -- "$v" || silent="$silent $v"
+    grep -q -- "$v" <<<"$out" || silent="$silent $v"
   done < <(spec_declared)
   [ -z "$silent" ] || problems="$problems accepted but never recorded:$silent;"
 
@@ -492,16 +499,16 @@ leg_vars() {  # <id> <adapter file>
   for v in "${base_env[@]}"; do
     case "$v" in CF_API_KEY_FILE=*) swap+=("CF_API_KEY_FILE=$SYNTH_SECRET") ;; *) swap+=("$v") ;; esac
   done
-  printf '%s\n' "${swap[@]}" | grep -q '^CF_API_KEY_FILE=' || swap+=("CF_API_KEY_FILE=$SYNTH_SECRET")
+  grep -q '^CF_API_KEY_FILE=' <<<"$(printf '%s\n' "${swap[@]}")" || swap+=("CF_API_KEY_FILE=$SYNTH_SECRET")
   RUN_ENV=("${swap[@]}")
   out="$(hc_run "$path" "$mode" 2>&1)"; rc=$?
   printf '%s\n' "$out" > "$WORK/$id.vars-value.txt"
   if [ "$rc" -eq 0 ]; then
     problems="$problems a credential VALUE was accepted (exit 0);"
-  elif ! printf '%s\n' "$out" | grep -qE 'CF_API_KEY_FILE|credential'; then
+  elif ! grep -qE 'CF_API_KEY_FILE|credential' <<<"$out"; then
     problems="$problems a credential VALUE was refused without naming it;"
   fi
-  if printf '%s\n' "$out" | grep -qF -- "$SYNTH_SECRET"; then
+  if grep -qF -- "$SYNTH_SECRET" <<<"$out"; then
     problems="$problems the refused credential value was echoed into the log;"
   fi
 
@@ -513,10 +520,10 @@ leg_vars() {  # <id> <adapter file>
   printf '%s\n' "$out" > "$WORK/$id.vars-ambient.txt"
   if [ "$rc" -eq 0 ]; then
     problems="$problems an ambient provider key was accepted (exit 0);"
-  elif ! printf '%s\n' "$out" | grep -qE 'OPENAI_API_KEY|ANTHROPIC_API_KEY|contract:ambient'; then
+  elif ! grep -qE 'OPENAI_API_KEY|ANTHROPIC_API_KEY|contract:ambient' <<<"$out"; then
     problems="$problems an ambient provider key was refused without naming it;"
   fi
-  if printf '%s\n' "$out" | grep -qF -- "$SYNTH_SECRET"; then
+  if grep -qF -- "$SYNTH_SECRET" <<<"$out"; then
     problems="$problems the ambient key value was echoed into the log;"
   fi
 
@@ -590,14 +597,14 @@ leg_check() {  # <id> <adapter file> <binary> <generation>
     emit "$id" check FAIL "adapter exit $rc — ${bad_rows:-no FAIL row printed}"
   fi
   # Report, do not repair: an adapter row that warns while the capability exists.
-  if [ "$id" = opencode ] && printf '%s\n' "$out" | grep -q 'WARN  non_interactive'; then
+  if [ "$id" = opencode ] && grep -q 'WARN  non_interactive' <<<"$out"; then
     if ( cd "$WORK" && timeout 30 opencode run --help >/dev/null 2>&1 </dev/null ); then
       note_row "$id: the adapter warned non_interactive could not be confirmed while \`opencode run --help\` exits 0 — its probe now reads stdout AND stderr (the pre-fix one read stdout only, and opencode writes help to stderr), so a warning here is a surface this build does not advertise, not the old blind spot"
     fi
   fi
   # A refusal of the interpreter is worth naming with the knob that moves past it,
   # because the adapter stops before it measures anything else.
-  if [ "$id" = hermes ] && printf '%s\n' "$out" | grep -qE '^  FAIL  python — ' \
+  if [ "$id" = hermes ] && grep -qE '^  FAIL  python — ' <<<"$out" \
      && command -v python3.12 >/dev/null 2>&1; then
     note_row "$id: the adapter refused \`python3\` ($(python3 --version 2>&1 | head -1)); python3.12 is on PATH, so HERMES_PYTHON_BIN=python3.12 reaches the binary/version/port rows"
   fi
@@ -777,7 +784,7 @@ leg_apply() {  # <id> <adapter file>
     value="$(printf '%s\n' "$out" | awk 'index($0,"  FAIL  ")==1' | sed 's/^  FAIL  //' | joinrows)"
     emit "$id" apply FAIL "adapter --apply exit $rc in scratch HOME — ${value:-no FAIL row printed}"
     # A readiness race is a measurement, not an excuse: re-probe the port and say when it answered.
-    if [ -n "$port" ] && printf '%s\n' "$out" | grep -q '^  FAIL  gateway_start'; then
+    if [ -n "$port" ] && grep -q '^  FAIL  gateway_start' <<<"$out"; then
       waited=0
       while [ "$waited" -lt 30 ]; do
         code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/api/status" 2>/dev/null)"
@@ -791,7 +798,7 @@ leg_apply() {  # <id> <adapter file>
       fi
     fi
   fi
-  if printf '%s\n' "$out" | grep -q 'FAIL  inference_key'; then
+  if grep -q 'FAIL  inference_key' <<<"$out"; then
     note_row "$id: inference_key is absent in the throwaway HOME by construction — the adapter counts that row toward its exit status, so --apply cannot be green there without copying a real credential, which this battery will not do"
   fi
   # Post-apply state is the honest evidence for an install ladder.
@@ -811,8 +818,9 @@ write_doc() {
   local stamp sha host row
   stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   sha="$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  git -C "$HERE" status --porcelain --untracked-files=no 2>/dev/null | grep -q . \
-    && sha="$sha + uncommitted changes"
+  local dirty
+  dirty="$(git -C "$HERE" status --porcelain --untracked-files=no 2>/dev/null | head -1)"
+  [ -n "$dirty" ] && sha="$sha + uncommitted changes"
   host="$(uname -srm)"
   mkdir -p "$(dirname "$DOC")"
   {
