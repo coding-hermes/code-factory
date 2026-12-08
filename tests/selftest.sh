@@ -1046,6 +1046,53 @@ else
 fi
 rm -rf "$tmpd"
 
+# CF-520: OUTLINE Part VIII.1 states the shipped prompt count as prose ("N files") beside the
+# command that measures it (`ls prompts/*.md | wc -l`). A prompts/ add or rename that misses the
+# bullet leaves the handbook citing a count the tree no longer answers to — the README-vs-prompts
+# rename shape this section already guards, on the outline side. Unnumbered on purpose: the
+# CF-198 arm census counts numbered headers only, so arms_tree and docs/ACCEPTANCE-PLAN.md stay
+# unchanged (the CF-374 precedent).
+say "  ..    CF-520: OUTLINE VIII.1 states the count prompts/ ships"
+outline_prompt_count() {  # $1 = repo root -> prints the count the VIII.1 `prompts/` bullet states
+  grep -m1 '\*\*VIII\.1 `prompts/`\*\*' "$1/docs/handbook/OUTLINE.md" 2>/dev/null \
+    | sed -n 's/^.* — \([0-9][0-9]*\) files.*/\1/p'
+}
+outline_prompt_verdict() {  # $1 = repo root -> 0 with one row naming BOTH counts, 1 on drift
+  local root="$1" stated shipped
+  stated=$(outline_prompt_count "$root")
+  shipped=$(cd "$root" 2>/dev/null && ls prompts/*.md 2>/dev/null | wc -l | tr -d ' ')
+  if [ -z "$stated" ] || [ -z "$shipped" ] || [ "$stated" -eq 0 ] || [ "$shipped" -eq 0 ]; then
+    say "  FAIL  outline-prompt-count — VIII.1 states '${stated:-nothing}' and prompts/ ships '${shipped:-0}'; the gate proved nothing"
+    return 1
+  fi
+  if [ "$stated" -eq "$shipped" ]; then
+    say "  PASS  outline-prompt-count — OUTLINE VIII.1 states $stated files and prompts/ ships $shipped (ls prompts/*.md | wc -l)"
+  else
+    say "  FAIL  outline-prompt-count — OUTLINE VIII.1 states $stated files but prompts/ ships $shipped (ls prompts/*.md | wc -l); restate the count or ship the file"
+    return 1
+  fi
+}
+outline_prompt_verdict "$HERE" && : || selftest_fail
+# Red control: the SAME verdict against a scratch tree whose outline states 13 — the arm must
+# refuse it naming BOTH numbers, or a green above proves nothing. The fixture carries only the
+# two relevant files (docs/handbook/OUTLINE.md, prompts/*.md): that is all the verdict reads.
+tmpd=$(mktemp -d)
+mkdir -p "$tmpd/docs/handbook" "$tmpd/prompts"
+sed '/\*\*VIII\.1 `prompts\/`\*\* — /s/[0-9][0-9]* files/13 files/' \
+  "$HERE/docs/handbook/OUTLINE.md" > "$tmpd/docs/handbook/OUTLINE.md"
+cp "$HERE"/prompts/*.md "$tmpd/prompts/"
+cf520_out=$(outline_prompt_verdict "$tmpd"); cf520_rc=$?
+cf520_shipped=$(cd "$HERE" && ls prompts/*.md | wc -l | tr -d ' ')
+if [ "$cf520_rc" -ne 0 ] \
+  && printf '%s\n' "$cf520_out" | grep -Fq "OUTLINE VIII.1 states 13 files but prompts/ ships $cf520_shipped"; then
+  say "  PASS  CF-520 red control: an altered outline count is refused naming both numbers"
+  printf '%s\n' "$cf520_out"
+else
+  say "  FAIL  CF-520 red control did not refuse the altered count (exit $cf520_rc)"; selftest_fail
+  printf '%s\n' "$cf520_out"
+fi
+rm -rf "$tmpd"
+
 say "10. Hermes refuses an unsupported Python without pip or network"
 tmpd=$(mktemp -d)
 cat > "$tmpd/python-3.14" <<'EOF'
