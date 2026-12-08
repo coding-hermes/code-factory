@@ -5,8 +5,11 @@
 #   ./bunker-server-install.sh --reap-orphans [--json] # remove named orphan homes and keys (CF-003)
 #   ./bunker-server-install.sh --apply                # refuse: no measured install path exists
 #
-# Accepted flags are --check, --json, --reap-orphans, and --apply. The generic install
-# mode is recognized only to refuse --apply explicitly; it is not a usage mode.
+# This tool installs nothing: no mode creates users, homes, keys, agents, or any other
+# resource. --check measures and reports; --reap-orphans removes only orphans that were
+# measured first; --apply is refused outright. Accepted flags are --check, --json,
+# --reap-orphans, and --apply. The generic install mode is recognized only to refuse
+# --apply explicitly; it is not a usage mode.
 #
 # --check exit status. A leaking host is not a warning: any non-zero server-reported
 # residue count (orphan users / orphan homes / orphan keys / stale linger entries) is a
@@ -25,6 +28,13 @@ SERVER="${BUNKER_SERVER:-}"
 JSON=0
 REAP_ORPHANS=0
 APPLY=0
+usage() {
+  say "usage: bunker-server-install.sh [--check | --reap-orphans | --apply] [--json]"
+  say "  --check         measure this control host and report rows; installs nothing"
+  say "  --reap-orphans  remove orphan homes/keys measured against the live agent list"
+  say "  --apply         refused: no measured install path exists; installs nothing"
+  say "  --json          machine-readable rows"
+}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --check) ;;
@@ -32,6 +42,7 @@ while [ "$#" -gt 0 ]; do
     --reap-orphans) REAP_ORPHANS=1 ;;
     --apply) APPLY=1 ;;
     *)
+      usage
       printf '  FAIL  usage — unsupported option %s; accepted: --check, --json, --reap-orphans\n' "$1"
       printf 'RESULT: FAIL (usage)\n'
       exit 2
@@ -44,6 +55,12 @@ if [ "$APPLY" -eq 1 ]; then
   printf '  FAIL  apply — unsupported: no measured user-space install path exists for bunker-server-install.sh\n'
   printf 'RESULT: FAIL (apply unsupported)\n'
   exit 2
+fi
+
+# CF-308: the honest scope row. Printed on every check run (including the BUNKER_SERVER-unset
+# early exit) so the claim is visible wherever the rows are; reap runs do their own messaging.
+if [ "$REAP_ORPHANS" -eq 0 ]; then
+  note "scope — this tool installs nothing: every run only measures and reports"
 fi
 
 if [ -z "$SERVER" ]; then
