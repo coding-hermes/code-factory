@@ -177,14 +177,21 @@ and the `--committed --published-dir` usage refusal (exit 2).
 
 ## Current measured state (newest snapshot names the tip it was measured at)
 
-Every count below is an output value that moves with each folded row, so measure it instead of
-quoting an older snapshot. The numbers are still typed by hand — CF-081 tracks replacing this block
-with a committed check that derives them and fails on a mismatch. The tip label is typed by hand as
-well, so check that it resolves before trusting the block: the 2026-11-04T23:40Z revision cited
-`ac844cb`, which is not an object in this repository — the commit that wrote it (`6da74d3`) has
-parent `1124ae0`, and the 180 rows it reported are that parent's board, not a tip of its own.
+Every count in the NEWEST bullet below is an output value that moves with each folded row, so it is
+measured, not quoted from an older snapshot — and since **CF-081** it is also checked:
+`python3 scripts/board_snapshot_drift.py` (selftest §85) derives the newest bullet's task-row and
+event pair, its status split and the `boardctl validate` warning count from the board at the tip the
+bullet itself names (`git show <tip>:.coding-hermes/board/…`), and fails naming both number pairs on
+a mismatch. The current tracked board is never consulted — it moves with every append, so comparing
+the snapshot to it would re-red the bullet on every board change (the flappy check CF-081 forbids);
+the historical-accuracy check against the bullet's own tip is the stable one. The tip label is still
+typed by hand, so the checker proves it resolves before trusting the block: the 2026-11-04T23:40Z
+revision cited `ac844cb`, which is not an object in this repository — the commit that wrote it
+(`6da74d3`) has parent `1124ae0`, and the 180 rows it reported are that parent's board, not a tip of
+its own. Older bullets below are dated historical observations and are not graded by the checker.
 
 ```sh
+python3 scripts/board_snapshot_drift.py
 wc -l .coding-hermes/board/tasks.jsonl .coding-hermes/board/events.jsonl
 scripts/boardctl validate
 bash tests/selftest.sh | grep -E 'rows parse|^SELFTEST'
@@ -195,14 +202,17 @@ bash tests/selftest.sh | grep -E 'rows parse|^SELFTEST'
   `git show origin/main:...` (the published ref), not from the shared cache, because a sibling
   foreman lane held live worker pid 2454977 in the same checkout. `scripts/board_drift.py check
   --ref origin/main` prints `RESULT: OK` — byte parity, 0 divergent ids. `scripts/boardctl validate`
-  prints `RESULT: OK (91 warning(s))` (74 of them the branch-uniformity class). `bash tests/selftest.sh`
-  on a detached worktree at this ref prints `SELFTEST: PASS` / `EXIT=0`. `scripts/board_evidence_check.py`
-  prints `checked 195 complete rows, 64 unresolved`; `--strict` exits 1 because `new=CF-470,PERF-018`
-  are absent from the still-dated 2026-11-16 allowlist (62 of 64 findings accepted) — the same red arm
-  **CF-475** tracks. Three complete rows now carry no commit hash at all: **CF-245**, **P5G-34**, and
-  **CF-473**. `docs/audits/cf198-section-mapping.sh` prints 74 `OK §` lines and no `FAIL`.
-  `docs/audits/cf181-verdict-binding-sweep.py` still dies with `AttributeError: 'str' object has no
-  attribute 'get'` — the rows storing `detail`/`detail.evidence` as bare strings (**CF-200**, pending).
+  against this tip's board prints `RESULT: OK (93 warning(s))` — the count
+  `scripts/board_snapshot_drift.py` derives and enforces by validating a copy of the tip's board
+  files; it moved from the 91 the 2026-11-20 validator printed because the validator's warning
+  surface moved, not the board. `bash tests/selftest.sh` on a detached worktree at this ref prints
+  `SELFTEST: PASS` / `EXIT=0`. `scripts/board_evidence_check.py` reports unresolved findings at this
+  tip, and `--strict` exits 1 because `new=CF-470,PERF-018` are absent from the still-dated
+  2026-11-16 allowlist — the same red arm **CF-475** tracks. Complete rows carrying no commit hash
+  at all at this tip: **CF-245**, **P5G-34**, and **CF-473**. `docs/audits/cf198-section-mapping.sh`
+  prints no `FAIL`. `docs/audits/cf181-verdict-binding-sweep.py` still dies with `AttributeError:
+  'str' object has no attribute 'get'` — the rows storing `detail`/`detail.evidence` as bare strings
+  (**CF-200**, pending).
 - **Re-measured 2026-11-16T16:31Z at tip `93922d61`:** **536 task rows, 826 events**. Status split:
   168 `complete`, 15 `in_progress`, 351 `pending`, 2 `blocked`. `scripts/boardctl validate` prints
   `RESULT: OK (89 warning(s))`; the only complete rows with no commit hash at all are still **CF-245**

@@ -109,6 +109,23 @@ home for its behaviour is this chapter (OUTLINE M4.S1 "write and validate rows (
   the local copy equals the published ref at commit time (§7 drift row). The
   `scripts/board_write_check.py` transcript checker and CF-527 fixture arm in
   `tests/selftest.sh` check the recorded read-back steps; they do not observe unrecorded writes.
+  the local copy equals the published ref at commit time (§7 drift row).
+- **Snapshot drift (`CF-081`).** `docs/BOARD.md`'s "Current measured state" block states its
+  counts by hand, and a hand-typed snapshot drifts silently: the 2026-11-20 bullet reported
+  590 task rows / 930 events while the live tree had moved on. The stable repair is a check of
+  HISTORICAL ACCURACY, not a comparison to the current tracked board — the board moves with
+  every append, so that comparison would re-red the bullet on every board change.
+  `scripts/board_snapshot_drift.py` grades the block's NEWEST snapshot bullet against the board
+  at the tip the bullet itself names: `git cat-file -e <tip>` first, so a non-resolving label is
+  itself a FAIL naming the label (the `ac844cb` precedent the block documents), then the
+  task-row/event pair and status split derived from `git show <tip>:.coding-hermes/board/…`,
+  and the `boardctl validate` warning count derived by validating a copy of the tip's board
+  files in a temporary directory. Invocation: `python3 scripts/board_snapshot_drift.py`
+  (exit 0 PASS naming every derived value, 1 stale or refused with
+  `DRIFT: docs/BOARD.md measured-state block is stale`, 2 usage). `tests/selftest.sh` §85
+  proves the checker green on the shipped block and red on a corrupted count and on a
+  non-resolving tip; both red and green outputs are recorded in
+  `docs/audits/cf081-snapshot-drift-evidence.txt`.
 
 **Board law (CF-344, AC3).** The owner's board rules existed only as chat when the mapping seats
 counted this slice: 23 distinct requirements, 9 covered, 14 gaps (CF-344 reasoning; filed by

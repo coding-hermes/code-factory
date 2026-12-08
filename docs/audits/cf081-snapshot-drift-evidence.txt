@@ -1,0 +1,35 @@
+CF-081 evidence — the BOARD.md measured-state block, checked against the tip it names
+=================================================================
+Row: CF-081 (docs/BOARD.md "Current measured state" is hand-typed and drifts).
+Checker: scripts/board_snapshot_drift.py; selftest arm: tests/selftest.sh section 83;
+fixture maker: docs/audits/cf081-fixture.py. All outputs below are verbatim tool output
+measured at this task tree; the live-board pair in leg 1 is the drift the row was
+raised on (the board moves with every append — see the block prose).
+
+--- leg 1: the drift reproduced at task start (doc pair vs the live tracked board) ---
+doc=590 930 measured=680 1228
+(doc says 590/930; the live tree had moved to 680/1228 — the stale-count drift CF-081 tracks.)
+
+--- leg 2: RED — newest bullet count bumped by +7 (docs/audits/cf081-fixture.py bump-rows) ---
+FAIL snapshot pair — 2026-11-20T07:47Z at tip `5391a3e8`: doc says 597 task rows / 930 events, the board at tip `5391a3e8` carries 590 / 930
+DRIFT: docs/BOARD.md measured-state block is stale
+exit=1
+
+--- leg 3: RED — newest bullet tip label replaced by the non-resolving ac844cb ---
+FAIL tip — tip `ac844cb` named by the 2026-11-20T07:47Z snapshot does not resolve (git cat-file -e exit 128); the block is unverifiable (the ac844cb precedent)
+DRIFT: docs/BOARD.md measured-state block is stale
+exit=1
+
+--- leg 4: GREEN — the shipped block (same checker, same tip) ---
+PASS board-snapshot — 2026-11-20T07:47Z at tip `5391a3e8`: tasks=590 events=930; split complete=195 in_progress=16 pending=375 blocked=4; warnings=93 (derived from tip `5391a3e8`'s board, never the current tracked board)
+exit=0
+
+--- leg 5: the committed gates ---
+$ bash docs/audits/cf198-section-mapping.sh | tail -3
+OK §85 — plan row present
+arms_plan=84 arms_tree=84
+RESULT: OK
+$ bash docs/audits/cf099-prd-drift-probe.sh --sections-only
+measured: plan_sections=79 selftest_sections=79 plan=docs/ACCEPTANCE-PLAN.md selftest=tests/selftest.sh
+$ bash scripts/boardctl validate | tail -1
+RESULT: OK (110 warning(s))

@@ -11458,6 +11458,52 @@ else
   printf '%s\n' "$cf070_d" | grep 'inference_key' | sed 's/^/    | /'
 fi
 rm -rf "$cf070"
+# ch:trace row=CF-081 spec=docs/handbook/chapters/M4-board.md#iiim4s1---write-and-validate-rows-boardctl-board_lockpy wave=none:serial-worker test=tests/selftest.sh::85 doc=docs/BOARD.md#current-measured-state-newest-snapshot-names-the-tip-it-was-measured-at evidence=docs/audits/cf081-snapshot-drift-evidence.txt witness=none:local-fixture-and-live-tip verdict=none:foreman-runs-gitreins commit=none:worker-commit memory=none:foreman-closeout
+# CF-081: docs/BOARD.md's "Current measured state" block was typed by hand and drifted — at task
+# start the newest bullet read 590/930 against a live tree at 680/1228. The repair is a committed
+# checker that grades the block's NEWEST snapshot bullet against the board at the tip the bullet
+# ITSELF names (`git cat-file -e` first — a non-resolving label is itself a FAIL, the ac844cb
+# precedent), never against the current tracked board, which moves with every append and would
+# re-red the bullet on every board change (the flappy check CF-081 forbids). AGENTS.md rule 2: the
+# red arms below prove the checker can fail — a corrupted count naming both number pairs, and a
+# non-resolving tip label — and the green arm proves it passes on the shipped block. Red and green
+# outputs are recorded in docs/audits/cf081-snapshot-drift-evidence.txt.
+say "85. the BOARD.md measured-state block is checked against the tip it names (CF-081)"
+snapshot_out=$(python3 "$HERE/scripts/board_snapshot_drift.py" --board "$HERE/docs/BOARD.md" --root "$HERE" 2>&1); snapshot_rc=$?
+if [ "$snapshot_rc" -eq 0 ] && printf '%s\n' "$snapshot_out" | grep -Fq 'PASS board-snapshot'; then
+  say "  PASS  CF-081 green: the checker derives the newest bullet's pair, split and warning count at the tip the bullet names (exit 0)"
+  printf '%s\n' "$snapshot_out" | sed 's/^/    | /'
+else
+  say "  FAIL  CF-081 green arm: the shipped block failed its own check (exit $snapshot_rc)"; selftest_fail
+  printf '%s\n' "$snapshot_out" | sed 's/^/    | /'
+fi
+snap081=$(mktemp -d)
+# Red arm a: one corrupted count in the newest bullet must exit nonzero, name BOTH number pairs
+# and print the DRIFT literal. The fixture bumps the newest bullet's task-row count by 7.
+python3 "$HERE/docs/audits/cf081-fixture.py" bump-rows "$HERE/docs/BOARD.md" "$snap081/BOARD.md"
+snap_out=$(python3 "$HERE/scripts/board_snapshot_drift.py" --board "$snap081/BOARD.md" --root "$HERE" 2>&1); snap_rc=$?
+if [ "$snap_rc" -ne 0 ] \
+  && printf '%s\n' "$snap_out" | grep -Fq 'DRIFT: docs/BOARD.md measured-state block is stale' \
+  && printf '%s\n' "$snap_out" | grep -Eq 'doc says [0-9]+ task rows / [0-9]+ events, the board at tip `[0-9a-f]+` carries [0-9]+ / [0-9]+'; then
+  say "  PASS  CF-081 red arm a: a corrupted count exits $snap_rc, names both number pairs and prints the DRIFT line"
+  printf '%s\n' "$snap_out" | sed 's/^/    | /'
+else
+  say "  FAIL  CF-081 red arm a: the corrupted count was accepted or the mismatch was not named (exit $snap_rc)"; selftest_fail
+  printf '%s\n' "$snap_out" | sed 's/^/    | /'
+fi
+# Red arm b: a tip label that does not resolve is itself a FAIL naming the label (ac844cb, the
+# non-object the block itself documents).
+python3 "$HERE/docs/audits/cf081-fixture.py" bad-tip "$HERE/docs/BOARD.md" "$snap081/BOARD2.md"
+snap_out=$(python3 "$HERE/scripts/board_snapshot_drift.py" --board "$snap081/BOARD2.md" --root "$HERE" 2>&1); snap_rc=$?
+if [ "$snap_rc" -ne 0 ] \
+  && printf '%s\n' "$snap_out" | grep -Fq 'ac844cb' \
+  && printf '%s\n' "$snap_out" | grep -Fq 'does not resolve'; then
+  say "  PASS  CF-081 red arm b: a non-resolving tip label exits $snap_rc naming ac844cb"
+else
+  say "  FAIL  CF-081 red arm b: the non-resolving tip label was accepted or not named (exit $snap_rc)"; selftest_fail
+  printf '%s\n' "$snap_out" | sed 's/^/    | /'
+fi
+rm -rf "$snap081"
 
 cf162_section
 say ""
