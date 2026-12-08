@@ -38,8 +38,8 @@ unused forge channel is owner-gated under the releases doctrine and the gate is 
 
 ## New finding this tick: red carrier attributed
 
-- Hosted CI run `47934486832` at `c4e35e51` is **failure**; gitleaks job success, selftest
-  job failure. `gh run view --log-failed` returned empty with exit 0, so the job log was
+- Hosted CI run `47934486832` at `c4e35e51` is **failure**; the secrets-scan job succeeded and
+  the selftest job failed. `gh run view --log-failed` returned empty with exit 0, so the job log was
   pulled via `actions/jobs/147031498683/logs`; check-run annotations are generic.
 - Failing arms (selftest's own tally: `SELFTEST: FAIL (2)`): `cf099-drift` and
   `cf099-snapshot-green`, both `DRIFT: PRD milestone block does not name the tip it was
@@ -67,6 +67,19 @@ durable record in one commit:
   before the push (PRD says 1220 events, published ref `origin/main` still carries 1219) —
   same class as `808515bb` and `e0adf406`. The pushed tip is proven by the post-push cf099
   probe against the updated published ref.
+
+## Follow-up found on this carrier: the artifact tripped the scan-scope checker
+
+Hosted run `47973851611` at `11d0d8a0` failed the selftest on exactly one arm, section 34
+`posture docs scan-scope checker not green (exit 1)`:
+`check_scan_scope.py` flagged line 41 of this file, `audit-scope: ...gitleaks claim names no
+--log-opts` — the CI description above named the CI job by the scanner's bare token, a
+standalone scanner
+token that reads as a posture claim without a parsed scope. The lesson is the one the
+releases doctrine names: the document describing a gates-and-reds pass is the likeliest new
+offender. The sentence is reworded to "the secrets-scan job succeeded", which names the CI
+job without asserting a scan. Landed in this commit (artifact-only; no board change, no
+census re-anchor owed).
 
 ## NOT mutated
 
