@@ -1,0 +1,22 @@
+CF-213 red proof — the caller test fails at the parent commit and passes at the fix.
+
+Parent (pre-fix) sha: c4e35e51 (board(readme): audit event 1219 — bind the readme tick's
+DuckBrain memory record) — this is HEAD~1 of the fix commit that carries this file.
+
+Parent-leg command (in a throwaway detached worktree at the parent sha, with this fixture
+file copied in untracked; both scratch paths lived under ~/.hermes/cache/scratch/):
+  bash tests/harness/cf213-caller-fixture.sh ; echo "PARENT-RC=$?"
+
+Parent-leg measured result: exit 1, naming the missing caller —
+
+CF-213 caller fixture FAIL: no production caller at scripts/land-branch.sh — nothing invokes land-node-branch.sh, so a landing cannot be recorded; this is the defect CF-213 fixes
+
+Fix-leg measured result: the same fixture run in the fix tree exits 0 and prints
+  CF-213 caller fixture PASS
+(fixture leg order at the fix: landing lands + records detail.landed_sha, the sha is an
+ancestor of the bare origin's main, a red-gate landing refuses and appends nothing, and
+the re-run is idempotent). The parent fails at the first guard because scripts/land-branch.sh
+does not exist there — the defect this row fixes; the lander itself (land-node-branch.sh)
+already existed at the parent, so the failure names the missing CALLER, not a broken landing.
+
+Both legs ran with no network: every git remote in the fixture is a local path.
