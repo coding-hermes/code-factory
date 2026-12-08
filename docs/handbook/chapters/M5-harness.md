@@ -308,6 +308,17 @@ module surface:
 file must be 600". The ambient-key checks (`:176`, `:181`) test **non-emptiness**, not set-ness:
 `CF_API_KEY=""` is accepted.
 
+**Inference-key gate (S3, `install-hermes.sh`, CF-070).** The adapter's `--check` inference gate
+(`install-hermes.sh:466-497`) answers whether the node's `~/.hermes/.env` carries a USABLE provider
+key, never merely a key-shaped NAME. A line matching `^[A-Z_]+_API_KEY=` is read as
+`name=value`; an empty or whitespace-only value is a named FAIL —
+`FAIL inference_key — <NAME> is assigned but has no value (a turn dies at 'No inference provider
+configured')` — because a bare assignment is exactly the state a turn cannot run on. A non-empty
+value still prints the presence-only PASS (`value not read`), and the value itself is never
+printed on any arm; a `.env` with no matching assignment keeps the previous `no provider key`
+wording. The gate's red control lives in `tests/selftest.sh` §83, which plants the pre-fix
+grep-only gate text in a fixture copy of the adapter and requires the old false PASS there.
+
 ## 6. Contracts in and out
 
 Canonical IDs come from the 31-entry Part IV §IV.2.4 registry. Legacy source tables

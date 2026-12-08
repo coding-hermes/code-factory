@@ -11358,6 +11358,106 @@ else
   printf '%s\n' "$cf348_out" | sed 's/^/    | /'
 fi
 rm -rf "$cf348_dir"
+# ch:trace row=CF-070 spec=none:board-row test=tests/selftest.sh::84 doc=docs/handbook/chapters/M5-harness.md prompt=none:worker-brief evidence=tests/selftest.sh witness=none:local-fixture verdict=none:foreman-will-run-gitreins commit=none:self-referential-hash memory=none:foreman-closeout
+say "84. the inference-key gate proves a VALUE exists, not just a key name (CF-070)"
+# Measured defect: the gate answered `grep -qE '^[A-Z_]+_API_KEY=*** so a .env whose only content
+# is `DEMO_API_KEY=*** — an assignment that carries no value, a turn still dies at 'No inference
+# provider configured' — printed PASS inference_key and exit 0. The fixed state: an empty or
+# whitespace-only value is a named FAIL carrying the offending variable name, a non-empty value
+# still PASSes with the value itself never printed, and a .env with no matching assignment keeps
+# the previous wording. The red control plants the PRE-FIX gate text in a fixture copy of the
+# adapter and requires the old false PASS there, so this section can fail (AGENTS.md rule 2:
+# every check must be able to fail).
+cf070=$(mktemp -d)
+mkdir -p "$cf070/home/.hermes" "$cf070/bin"
+printf '#!/bin/sh\necho "Python 3.12.3"\n' > "$cf070/bin/python3"
+chmod +x "$cf070/bin/python3"
+# cf070_gate <env-file-content> <adapter-path> — runs the adapter's --check against the fixture
+# HOME and prints its full output. The .env reaches disk by cp, so the key value is never an
+# argv element of anything, including this fixture.
+cf070_gate() {
+  printf '%s' "$1" > "$cf070/env.content"
+  cp "$cf070/env.content" "$cf070/home/.hermes/.env"
+  env -i PATH="$cf070/bin:/usr/bin:/bin" HOME="$cf070/home" \
+    HERMES_PYTHON_BIN="$cf070/bin/python3" \
+    /bin/bash "$2" --check 2>&1
+}
+cf070_pass_row="  PASS  inference_key — a provider key is present in ~/.hermes/.env (value not read)"
+cf070_missing_row="  FAIL  inference_key — no provider key — a turn dies at 'No inference provider configured'"
+
+# ARM (a) — red control: the planted PRE-FIX gate still certifies the empty assignment, so the
+# arm can fail and the fix is pinned to behaviour, not to prose. The copy keeps the repo's
+# scripts/harness layout, because the adapter sources lib.sh and harness-vars.sh from HERE.
+mkdir -p "$cf070/scripts/harness"
+cp "$HERE/scripts/lib.sh" "$cf070/scripts/lib.sh"
+cp "$HERE/scripts/harness/harness-vars.sh" "$cf070/scripts/harness/harness-vars.sh"
+cp "$HERE/scripts/harness/install-hermes.sh" "$cf070/scripts/harness/install-hermes.sh"
+python3 - "$cf070/scripts/harness/install-hermes.sh" <<'CF070_PY'
+import sys
+
+path = sys.argv[1]
+src = open(path).read()
+start = src.index('# inference provider')
+end = src.index('if [ "$MODE" = "--apply" ]', start)
+old = (
+    '# inference provider — the one thing install cannot supply\n'
+    "if [ -f \"$HOME/.hermes/.env\" ] && grep -qE '^[A-Z_]+_API_KEY=' \"$HOME/.hermes/.env\" 2>/dev/null; then\n"
+    '  ok "inference_key" "a provider key is present in ~/.hermes/.env (value not read)"\n'
+    'else\n'
+    "  bad \"inference_key\" \"no provider key — a turn dies at 'No inference provider configured'\"\n"
+    'fi\n'
+    '\n'
+)
+open(path, 'w').write(src[:start] + old + src[end:])
+CF070_PY
+cf070_a=$(cf070_gate "$(printf 'DEMO_API_KEY=\n')" "$cf070/scripts/harness/install-hermes.sh")
+if printf '%s\n' "$cf070_a" | grep -Fxq "$cf070_pass_row"; then
+  say "  PASS  a. red control: the planted pre-fix gate certifies DEMO_API_KEY=*** as PASS"
+else
+  say "  FAIL  a. red control did not reproduce the old false PASS on the planted pre-fix gate"
+  selftest_fail
+  printf '%s\n' "$cf070_a" | grep 'inference_key' | sed 's/^/    | /'
+fi
+
+# ARM (b) — an empty or whitespace-only value is a named FAIL carrying the offending variable
+# name, for the name the .env actually uses.
+cf070_b=$(cf070_gate "$(printf 'DEMO_API_KEY=\n')" "$HERE/scripts/harness/install-hermes.sh")
+cf070_b2=$(cf070_gate "$(printf 'DEMO_API_KEY=   \n')" "$HERE/scripts/harness/install-hermes.sh")
+cf070_b3=$(cf070_gate "$(printf 'OPENAI_API_KEY=\n')" "$HERE/scripts/harness/install-hermes.sh")
+if printf '%s\n' "$cf070_b" | grep -Fxq "  FAIL  inference_key — DEMO_API_KEY is assigned but has no value (a turn dies at 'No inference provider configured')" \
+   && printf '%s\n' "$cf070_b2" | grep -Fxq "  FAIL  inference_key — DEMO_API_KEY is assigned but has no value (a turn dies at 'No inference provider configured')" \
+   && printf '%s\n' "$cf070_b3" | grep -Fxq "  FAIL  inference_key — OPENAI_API_KEY is assigned but has no value (a turn dies at 'No inference provider configured')" \
+   && ! printf '%s\n' "$cf070_b" | grep -Fq "$cf070_pass_row"; then
+  say "  PASS  b. empty and whitespace-only assignments fail naming DEMO_API_KEY / OPENAI_API_KEY"
+else
+  say "  FAIL  b. an empty assignment was not a named FAIL (rows: $(printf '%s' "$cf070_b" | grep -c inference_key) inference rows)"
+  selftest_fail
+  printf '%s\n' "$cf070_b" | grep 'inference_key' | sed 's/^/    | /'
+fi
+
+# ARM (c) — the positive control in the same run: a non-empty value still PASSes, and the value
+# itself appears nowhere in the adapter's output (only the variable name and a presence verdict).
+cf070_val="cf070-fixture-value-not-a-real-secret"
+cf070_c=$(cf070_gate "$(printf 'DEMO_API_KEY=%s\n' "$cf070_val")" "$HERE/scripts/harness/install-hermes.sh")
+if printf '%s\n' "$cf070_c" | grep -Fxq "$cf070_pass_row" \
+   && ! printf '%s\n' "$cf070_c" | grep -Fq "$cf070_val"; then
+  say "  PASS  c. a non-empty value PASSes with the verdict only — the value is never printed"
+else
+  say "  FAIL  c. non-empty value arm broke the PASS verdict or leaked the value into output"
+  selftest_fail
+  printf '%s\n' "$cf070_c" | grep -F "$cf070_val" | sed 's/^/    | /'
+fi
+
+# ARM (d) — a .env with no matching assignment keeps the previous wording.
+cf070_d=$(cf070_gate "$(printf 'OTHER_VAR=x\n')" "$HERE/scripts/harness/install-hermes.sh")
+if printf '%s\n' "$cf070_d" | grep -Fxq "$cf070_missing_row"; then
+  say "  PASS  d. no matching assignment keeps 'no provider key — a turn dies at ...' verbatim"
+else
+  say "  FAIL  d. the no-assignment wording changed or vanished"
+  selftest_fail
+  printf '%s\n' "$cf070_d" | grep 'inference_key' | sed 's/^/    | /'
+fi
+rm -rf "$cf070"
 
 cf162_section
 say ""

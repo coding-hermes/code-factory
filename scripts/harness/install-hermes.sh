@@ -463,12 +463,38 @@ else
   fi
 fi
 
-# inference provider — the one thing install cannot supply
-if [ -f "$HOME/.hermes/.env" ] && grep -qE '^[A-Z_]+_API_KEY=' "$HOME/.hermes/.env" 2>/dev/null; then
-  ok "inference_key" "a provider key is present in ~/.hermes/.env (value not read)"
-else
-  bad "inference_key" "no provider key — a turn dies at 'No inference provider configured'"
+# inference provider — the one thing install cannot supply. CF-070: a bare `KEY=` assignment used
+# to certify PASS via `grep -qE '^[A-Z_]+_API_KEY='`, which matches the NAME, not a usable value —
+# a turn still dies at 'No inference provider configured'. Test the VALUE for emptiness instead
+# (empty or whitespace-only is a named FAIL carrying the offending variable name); the value itself
+# is never printed, on any arm.
+inference_key_var=
+inference_key_state=missing
+if [ -f "$HOME/.hermes/.env" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ ^[A-Z_]+_API_KEY= ]]; then
+      var=${line%%=*}
+      val=${line#*=}
+      if [[ "$val" =~ ^[[:space:]]*$ ]]; then
+        inference_key_var=$var
+        inference_key_state=empty
+        break
+      fi
+      inference_key_state=present
+    fi
+  done < "$HOME/.hermes/.env"
 fi
+case "$inference_key_state" in
+  present)
+    ok "inference_key" "a provider key is present in ~/.hermes/.env (value not read)"
+    ;;
+  empty)
+    bad "inference_key" "$inference_key_var is assigned but has no value (a turn dies at 'No inference provider configured')"
+    ;;
+  *)
+    bad "inference_key" "no provider key — a turn dies at 'No inference provider configured'"
+    ;;
+esac
 
 if [ "$MODE" = "--apply" ]; then
   say "apply"
