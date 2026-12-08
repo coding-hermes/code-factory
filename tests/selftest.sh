@@ -7338,6 +7338,83 @@ fi
 rm -rf "$tmpd"
 # END install-go
 
+# ch:trace row=CF-221 spec=AGENTS.md#rules wave=none:serial test=tests/selftest.sh::install-omp doc=none:board-row prompt=none:foreman-brief evidence=tests/selftest.sh::install-omp witness=none:local-hermetic-fixture verdict=none:foreman-judges commit=none:self-referential-hash memory=none:foreman-writes
+# BEGIN install-omp
+say "50b. install-omp.sh gates every install on bun >= 1.4.4 and a satisfied pin re-applies to nothing (CF-221)"
+# @oh-my-pi/pi-coding-agent declares engines.bun >= 1.4.4, so npm can unpack it where the binary
+# can never run: the bun gate must decide BEFORE any package-manager call, and a satisfied pin
+# must re-apply to zero package-manager calls and zero changed bytes (AGENTS.md rules 5 and 7).
+# All fixtures are stub scripts under a mktemp root with PATH pinned to them plus /usr/bin:/bin
+# (section 32's fakeroot pattern), so the arm measures the script, never the host's tools; the
+# loud npm stub records any invocation in CF221_NPM_MARKER, which is the defect itself on the
+# red probes. No network: nothing here reaches a registry.
+cf221_tmpd=$(mktemp -d)
+cf221_npm_marker="$cf221_tmpd/npm-ran"
+cf221_stub_npm() {
+  mkdir -p "$1"
+  printf '#!/usr/bin/env bash\nprintf x >> "$CF221_NPM_MARKER"\nexit 99\n' > "$1/npm"
+  chmod +x "$1/npm"
+}
+
+# RED 1 (--check): a bun BELOW the floor is refused by name, and omp is never measured. A floor
+# bumped away in the script makes the bun row disappear, so the assertion cannot pass vacuously.
+mkdir -p "$cf221_tmpd/oldbun"
+printf '#!/usr/bin/env bash\necho 1.4.3\n' > "$cf221_tmpd/oldbun/bun"
+chmod +x "$cf221_tmpd/oldbun/bun"
+out=$(env -i PATH="$cf221_tmpd/oldbun:/usr/bin:/bin" CF221_NPM_MARKER="$cf221_npm_marker" \
+  HOME="$cf221_tmpd/home" /bin/bash "$HERE/scripts/install-omp.sh" --check 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -Eq '^  FAIL  bun .*1\.4\.4' \
+  && ! printf '%s\n' "$out" | grep -Eq '^  (PASS|FAIL)  omp'; then
+  say "  PASS  install-omp bun floor: bun 1.4.3 -> named FAIL, exit $rc, omp never measured"
+else
+  say "  FAIL  install-omp bun floor: bun 1.4.3 was not refused by name (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+
+# RED 2 (--apply): a PATH with ONLY the core utilities the script itself bootstraps with
+# (dirname/head/sort) and NO bun and NO package manager must be refused by name before anything
+# is staged; the loud npm stub is not on this PATH at all, so its absent marker proves no hidden
+# package-manager call happened.
+mkdir -p "$cf221_tmpd/coreutils"
+for cf221_tool in dirname head sort; do
+  ln -s "$(command -v "$cf221_tool")" "$cf221_tmpd/coreutils/$cf221_tool"
+done
+out=$(env -i PATH="$cf221_tmpd/coreutils" CF221_NPM_MARKER="$cf221_npm_marker" \
+  HOME="$cf221_tmpd/home2" /bin/bash "$HERE/scripts/install-omp.sh" --apply 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Eq '^  FAIL  bun .*1\.4\.4' \
+  && [ ! -e "$cf221_npm_marker" ]; then
+  say "  PASS  install-omp apply gate: no bun -> named FAIL, exit $rc, package manager never ran"
+else
+  say "  FAIL  install-omp apply gate: applied without a floor bun or misnamed the gate (exit $rc)"; selftest_fail
+  printf '%s\n' "$out" | sed 's/^/    | /'
+fi
+rm -f "$cf221_npm_marker"
+
+# GREEN (idempotence, AGENTS.md rule 5): a seeded pinned install satisfies --apply with the npm
+# stub silent and the binary digest unchanged — run TWICE, so the second apply is the one proven.
+cf221_stub_npm "$cf221_tmpd/greenbin"
+printf '#!/usr/bin/env bash\necho 1.4.5\n' > "$cf221_tmpd/greenbin/bun"
+chmod +x "$cf221_tmpd/greenbin/bun"
+cf221_omp_dir="$cf221_tmpd/home3/omp-toolchain/node_modules/.bin"
+mkdir -p "$cf221_omp_dir"
+printf '#!/usr/bin/env bash\necho 18.16.0\n' > "$cf221_omp_dir/omp"
+chmod +x "$cf221_omp_dir/omp"
+cf221_digest_before=$(sha256sum "$cf221_omp_dir/omp" | cut -d' ' -f1)
+for cf221_run in 1 2; do
+  out=$(env -i PATH="$cf221_tmpd/greenbin:/usr/bin:/bin" CF221_NPM_MARKER="$cf221_npm_marker" \
+    HOME="$cf221_tmpd/home3" /bin/bash "$HERE/scripts/install-omp.sh" --apply 2>&1); rc=$?
+  cf221_digest_after=$(sha256sum "$cf221_omp_dir/omp" | cut -d' ' -f1)
+  if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -Fq '(unchanged)' \
+    && [ ! -e "$cf221_npm_marker" ] && [ "$cf221_digest_after" = "$cf221_digest_before" ]; then
+    say "  PASS  install-omp idempotent apply #$cf221_run: rc 0, (unchanged), no package manager, digest ${cf221_digest_after:0:12}…"
+  else
+    say "  FAIL  install-omp idempotent apply #$cf221_run re-installed or changed bytes (exit $rc)"; selftest_fail
+    printf '%s\n' "$out" | sed 's/^/    | /'
+  fi
+done
+rm -rf "$cf221_tmpd"
+# END install-omp
+
 say ""
 say "51. the python lint lane can go red on one unused import, and green once it is removed (CF-254)"
 # CF-254: the Tier-1 lint lane takes its scope from staged file EXTENSIONS and grades
