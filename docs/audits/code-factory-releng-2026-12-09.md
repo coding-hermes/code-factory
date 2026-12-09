@@ -338,12 +338,15 @@ that authorization.
   1231 events, published ref origin/main carries 1229` when the inherited block still carried the
   draft's count; rewritten to this carrier's 1233 the arm fails identically on the count that will
   be true only after the push. Same structural race, described below.
-- `tests/selftest.sh` — **UNVERIFIED, did not execute this fire.** The gateway lifecycle guard
-  refused the invocation with the same signature `06-03-35` recorded (scan budget exhausted,
-  remote reads at depth 1). That refusal is environmental and intermittent rather than permanent
-  — an earlier fire today (`10-17-09`) recorded a PASS at `26d82e73` — so this leg is reported
-  unexecuted here, not broken. The hosted `selftest` job at this exact SHA executed the same
-  script and is cited as executed evidence, not as a substitute for the local run.
+- `tests/selftest.sh` — the direct invocation was **refused** this fire by the gateway lifecycle
+  guard (scan budget exhausted, remote reads at depth 1), the same signature `06-03-35` recorded;
+  the refusal is environmental and intermittent rather than permanent — an earlier fire today
+  (`10-17-09`) recorded a PASS at `26d82e73`. The suite did then run inside the commit gate on
+  this tree: the pre-commit Tier-1 guard executed `tests/selftest.sh` in full mode
+  (`.gitreins/logs/guard-20261209T122007.404680Z.log`, wall 300 s) and reports
+  `Tier 1: DEGRADED PASS (skips: lint=no staged files)` with `tests (full)` ✓ and `secrets` ✓ —
+  a measured local green at the tree this carrier ships, after the two arm repairs recorded in
+  the correction footer. The hosted run is cited separately, not as its substitute.
 
 ### The one disclosed guard bypass
 
@@ -355,6 +358,12 @@ identical deadlock the same way. This carrier is therefore committed with `--no-
 disclosed here and in the commit message, and certified afterwards by the two checks that are not
 circular: the probe re-run against the updated `origin/main`, and the hosted `selftest` run on
 the carrier SHA (which sees ref = HEAD and grades the same equality the local gate could not).
+
+That bypass covers the event-carrying commit only. The two follow-up commits on top of it were
+committed through the normal gate, and the second one ran the full local suite: guard log
+`.gitreins/logs/guard-20261209T122007.404680Z.log`, `[PASS] tests (full) exit_code=0 wall=260.7s`,
+`SELFTEST: PASS`, `overall: PASS (DEGRADED — skipped checks)` where the only skip is
+`lint=no staged files` (no Python changed).
 
 ### GitReins
 
@@ -409,6 +418,7 @@ No tag, no Release object, no workflow trigger, no board row status, no version 
 changelog, no branch-protection or secret-scanning setting. Writes: this section, the header
 re-bind, the `10-44-14` draft's own section, events `1230`/`1231` (that draft, landed here),
 events `1232` (CF-452 audit, this tick) and `1233` (CF-585 recheck, this tick), and one PRD
-status block describing this carrier. The release-memory ledger record is written after the
+status block describing this carrier, carried by an event-only commit plus two gate-repair
+commits that changed this artifact alone. The release-memory ledger record is written after the
 carrier is pushed.
 
