@@ -755,9 +755,8 @@ carried, not assumed.
 - Release contract still absent, re-inventoried at this tip: no `VERSION`, `CHANGELOG`, `RELEASE*`,
   `Makefile`, `Dockerfile`, `.goreleaser*`, `scripts/release*`, `go.mod`, `package.json`,
   `pyproject.toml`. The only workflow `.github/workflows/selftest.yml` declares
-  `on: push branches[main]`, `pull_request`, `workflow_dispatch` — no tag trigger, no publish job,
-  no registry credential. There is nothing in the tree to route a cut through even with owner
-  authorization.
+  `on: push branches[main]`, `pull_request`, `workflow_dispatch` — no tag trigger or publish job.
+  Registry credential availability was not checked.
 
 ### CI at the exact SHA
 
@@ -802,9 +801,8 @@ carried, not assumed.
 
 ### Dogfood
 
-- No bundle binds the tip; the newest entry under `docs/dogfood/` is
-  `2026-11-20-bunker-provision-path.md`. Coverage **UNVERIFIED**. CF-489 remains the leading
-  user-visible defect for any future cut.
+- The prior pass reported no candidate-bound dogfood bundle and named CF-489 as a user-visible
+  defect. The dogfood inventory was not rechecked this pass; tip coverage remains **UNVERIFIED**.
 
 ### Commit census (carried at its original endpoint)
 
@@ -825,8 +823,9 @@ authorize it.
 - `branches/main/protection` → HTTP 404 "Branch not protected"; `rulesets` → `[]` — **CF-120 live**.
 - Secret-scanning alerts: 1 in total, **0 open** (alert 1 `slack_api_token`, resolved
   `2026-11-04T03:41:09Z`).
-- The hosted `secrets` job ran at this exact SHA and is green, which covers the bytes this pass
-  adds. The full-ref scan is carried from the `14-01-25` pass at `59e155c4` and was not re-run:
+- The hosted `secrets` job ran at measured tip `e92b3318` and was green; it did not scan the
+  later carrier. Carrier `d729e91d` subsequently passed hosted secrets job 48333669075. The full-ref
+  scan is carried from the `14-01-25` pass at `59e155c4` and was not re-run:
   `gitleaks git --log-opts=--all --config .gitleaks.toml --redact --no-banner` (3174 commits,
   141,037,772 bytes).
 
