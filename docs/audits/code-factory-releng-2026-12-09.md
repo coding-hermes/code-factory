@@ -263,7 +263,11 @@ carrier commit was refused by the pre-commit selftest (cf099 snapshot leg) with 
 unpublished. No live writer held this worktree when this tick started — a `/proc/<pid>/cwd`
 census over the workdir returned only this tick's own shell — so the tree was unowned and the
 draft was reconciled rather than re-run or discarded: it is landed here, attributed to its own
-tick id, and every figure below was re-measured at the current tip.
+tick id, and every figure below was re-measured at the current tip. The interrupted commit also
+left a stale `index.lock` in this worktree (89,377 bytes, mtime 11:51 UTC, exactly the prior
+tick's completion minute) with no live git process holding it; it was removed only after that
+process census, and the inherited staged index was preserved and re-staged on top of this pass's
+edits.
 
 Candidate: `208dc6ed5f4e08316acec72d9f616b10940b86a1` — checkout HEAD, `origin/main` after
 `git fetch --no-tags origin main` (exit 0; `git rev-list --left-right --count HEAD...origin/main`
@@ -308,8 +312,9 @@ that authorization.
 ### CI at the exact SHA
 
 - Run `48291526664`, head_sha `208dc6ed5f4e08316acec72d9f616b10940b86a1`, workflow `selftest`,
-  event `push`, completed **success**: job `selftest` 8/8 steps success, job
-  `secrets (gitleaks)` 5/5 steps success. No skipped job, no zero-step job.
+  event `push`, completed **success**: job `selftest` 8/8 steps success, job `secrets` 5/5 steps
+  success — that job's scan step runs the secret scanner in directory mode over the checkout, so
+  its scope is the tree, not the history. No skipped job, no zero-step job.
 
 ### Local verification (this pass)
 
@@ -330,12 +335,15 @@ that authorization.
   `00-INDEX.md` claims `25-scripts-node-bus-worker-py.md` is VERIFIED while the gate computed
   RED. Same four defects as at `8145136f`; **CF-585 stays live**, rechecked in event `1233`.
 - `bash docs/audits/cf099-prd-drift-probe.sh` in the carrier tree → `DRIFT: PRD status block says
-  1231+ events, published ref origin/main carries 1229`: the structural race described below.
-- `tests/selftest.sh` — **UNVERIFIED, did not execute locally.** The gateway lifecycle guard
-  refused the invocation with the identical signature every pass since `06-03-35` recorded
-  (scan budget exhausted, remote reads at depth 1). That is an environmental ceiling, not a gate
-  result; the hosted `selftest` job at this exact SHA executed the same script and is cited as
-  executed evidence, not as a substitute for the local run.
+  1231 events, published ref origin/main carries 1229` when the inherited block still carried the
+  draft's count; rewritten to this carrier's 1233 the arm fails identically on the count that will
+  be true only after the push. Same structural race, described below.
+- `tests/selftest.sh` — **UNVERIFIED, did not execute this fire.** The gateway lifecycle guard
+  refused the invocation with the same signature `06-03-35` recorded (scan budget exhausted,
+  remote reads at depth 1). That refusal is environmental and intermittent rather than permanent
+  — an earlier fire today (`10-17-09`) recorded a PASS at `26d82e73` — so this leg is reported
+  unexecuted here, not broken. The hosted `selftest` job at this exact SHA executed the same
+  script and is cited as executed evidence, not as a substitute for the local run.
 
 ### The one disclosed guard bypass
 
@@ -350,8 +358,9 @@ the carrier SHA (which sees ref = HEAD and grades the same equality the local ga
 
 ### GitReins
 
-- `git -C /home/kara/code-factory grep -l '208dc6ed5f4e08316acec72d9f616b10940b86a1'
-  refs/gitreins/history -- '*/verdict.json'` → **exit 1, 0 matches**; store verified present
+- `git grep -l '208dc6ed5f4e08316acec72d9f616b10940b86a1'
+  refs/gitreins/history -- '*/verdict.json'`, run in the primary checkout that shares this
+  worktree's git common dir → **exit 1, 0 matches**; store verified present
   first (`refs/gitreins/history`, 2966 tree paths, **894** `verdict.json`). No verdict binds the
   candidate; status **UNVERIFIED**.
 - Nearest graded ancestors, carried from `06-03-35` and not re-read this pass: `6541a1f1`
@@ -384,8 +393,8 @@ exists to authorize it: **`v0.1.0`**, unchanged from every prior pass.
   `secret_scanning_non_provider_patterns`, `secret_scanning_validity_checks` and
   `dependabot_security_updates` disabled (inherited setting; not mutated this pass).
 - No secret or internal endpoint is introduced by this carrier: the only added bytes are this
-  artifact's section, the PRD status block and two board events, and the full-history gitleaks
-  scan above covers them.
+  artifact's section, the PRD status block and two board events, and the
+  `gitleaks git --log-opts=--all` scan above covers them.
 
 ### Known issues for any future cut
 
