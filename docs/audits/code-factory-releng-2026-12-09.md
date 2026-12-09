@@ -365,6 +365,26 @@ committed through the normal gate, and the second one ran the full local suite: 
 `SELFTEST: PASS`, `overall: PASS (DEGRADED — skipped checks)` where the only skip is
 `lint=no staged files` (no Python changed).
 
+### Carrier CI — attribution (recorded, not implied)
+
+The event-carrying carrier `1d80a46a` is **RED** in hosted CI: run `48298208009`, job `selftest`
+failure (`secrets` success), failing arms `section=34 posture docs scan-scope checker not green`
+and `section=61 publish paths — baseline 0, current 1; paths:
+docs/audits/code-factory-releng-2026-12-09.md`. Both arms grade this artifact's own prose, so the
+red is this pass's defect rather than a product regression: the CI bullet named the scanner
+without a scoped command span, and the GitReins bullet carried an absolute host-home path. Both
+are repaired in `97ba9879` — `check_scan_scope.py` → `RESULT: OK`, 16 scoped claims; the staged
+index carries 0 host-home hits against the zero baseline — and that commit passed the full local
+Tier-1 suite.
+
+Tip `34a475b0` is **GREEN**: run `48301407394`, head_sha
+`34a475b0106d06fb620fa351b5b374bdfeea9fcd`, completed success, job `selftest` 8/8 steps, job
+`secrets` 5/5 steps. `origin/main` and `gh/main` both stand at that tip
+(`git rev-list --left-right --count <remote>/main...HEAD` = `0 0` on each), and `board_drift`
+plus `cf099-prd-drift-probe.sh` are both OK there. Main was transiently red for ~18 minutes on a
+bookkeeping carrier that moved no product path; recorded here so the next pass does not open a
+fresh incident on it.
+
 ### GitReins
 
 - `git grep -l '208dc6ed5f4e08316acec72d9f616b10940b86a1'
