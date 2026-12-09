@@ -523,7 +523,7 @@ that authorization, and silence is not consent.
   the identical signature recorded by `06-03-35`, `10-44-14` and `11-54-16` ("the scan budget
   was exhausted (remote reads at depth 1)") — the fourth fire. The standalone local suite is
   therefore **UNVERIFIED** on this pass; the same suite does run inside this carrier's own
-  pre-commit gate, and that guard log is cited in the carrier commit message. A guard-driven run
+  pre-commit gate, and the log for that run is named in the next bullet. A guard-driven run
   is not claimed as a substitute for the requested standalone one.
 - The carrier commit did run it: `git commit` through the normal pre-commit gate executed
   `tests (full)` → **PASS**, `exit_code=0`, `wall=274.7s`, `SELFTEST: PASS`, `EXIT=0`
