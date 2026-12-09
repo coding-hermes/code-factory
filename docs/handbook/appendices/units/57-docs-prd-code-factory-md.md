@@ -72,4 +72,4 @@ whether this document and the tree still agree.
   hazard `:15-24`, requirement table `:25`, blocker instrument `:239-240`.
 - The enforcing pair: the acceptance plan (record 59) and the board contract (record 55);
   the closure law behind Verified-by: fact: FACT-10.
-- The battery whose greens must not be over-quoted: record 45 [fact: FACT-11].
+- The selftest battery whose greens must not be over-quoted: record 45 [fact: FACT-11].

@@ -443,6 +443,9 @@ issues stay attached to the issue package. If a source or requirement changes
 during review, affected sections are marked for revalidation rather than carrying
 old evidence forward unqualified. A semantic contradiction that passes format
 checks must still be caught by semantic review before an unqualified accepted issue.
+The repository selftest's section 52 checks the live document ledger as well as
+isolated fixtures; its scratch-copy broken-locator control must be refused. A green
+structural ledger check is not semantic review or approval (CF-585).
 
 **Contracts:** `CT-16` doc gate (downgraded — receiver half uncited), `CT-18`
 delivered status per module, build manifest `BOOK.yaml`.

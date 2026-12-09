@@ -87,6 +87,12 @@ two-adapter contract CF-106 demands); the cell stays the authority, so the overl
 rather than promoted into it. A section that is neither named by a `Verified by` cell nor by a board
 row is untracked test surface: give it one or delete it.
 
+**Section 52 live-ledger coverage (CF-585):** In addition to the existing fixture arms,
+selftest checks the live checkout with `master_doc_check.py` and requires a nonempty
+zero-error PASS. It also checks a scratch copy of the unit ledger seeded with a missing
+locator and requires the named refusal. These checks are within §52, not a new numbered
+section or census arm; structural success does not establish semantic correctness.
+
 ## Requirement-to-test matrix
 
 Status definitions: **PASS** = requirement's acceptance behavior was exercised and evidence recorded; **PARTIAL** = relevant code or a narrower test exists, but required behavior is not fully demonstrated; **BLOCKED** = required dependency/environment or implementation prevents acceptance; **NOT RUN** = no relevant execution/evidence in this snapshot. Statuses are conservative and apply to acceptance, not presence of code.
