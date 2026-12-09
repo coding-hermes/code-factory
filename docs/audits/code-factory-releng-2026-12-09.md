@@ -1,17 +1,15 @@
 # code-factory releng readiness — 2026-12-09
 
-Latest pass: tick `code-factory-releng-2026-12-09-19-27-11`, candidate
+Latest pass: tick `code-factory-releng-2026-12-09-22-45-02`, candidate
 `59e155c4498ad148094f855261c629ae292501f1` at measured tip
-`60e64e1d0eed8ba34196143c9df9d0bef0f3d5fa` (section at the end of this file); the product
-tree is byte-identical to that candidate — the only delta across `59e155c4..60e64e1d`, 6
-commits, is this artifact — and the NO-GO decision is carried unchanged. Measurement window
-closed `2026-12-09T19:33:43Z`.
-The pass before it, `code-factory-releng-2026-12-09-16-38-22`, measured tip `6e18788d` with
+`dcfac0ff39d1d5a6c7beb0b250357491e7b2cecf` (section at the end of this file); no code path
+changed across `59e155c4..dcfac0ff` — 10 commits, 14 paths: 2 board files, 10 `CF-461` audit
+files, the PRD, and this artifact — and the NO-GO decision is carried unchanged. Measurement
+window closed `2026-12-09T22:53:00Z`.
+The pass before it, `code-factory-releng-2026-12-09-19-27-11`, measured tip `60e64e1d` with
 the same candidate and the same NO-GO.
-Before that, `code-factory-releng-2026-12-09-15-55-34`, measured tip `114fc76c` with the
-same candidate and the same NO-GO; the pass before that, `code-factory-releng-2026-12-09-14-49-26`,
-measured tip `e92b3318`, and `code-factory-releng-2026-12-09-14-01-25` measured the candidate
-itself. The pass
+Before that, `code-factory-releng-2026-12-09-16-38-22`, measured tip `6e18788d` with the
+same candidate and the same NO-GO.
 `code-factory-releng-2026-12-09-11-54-16`, measured candidate
 `208dc6ed5f4e08316acec72d9f616b10940b86a1`. The pass
 before that, `code-factory-releng-2026-12-09-10-44-14`, finished its measurements at
@@ -1200,5 +1198,150 @@ the tip while CI is green), CF-161 (no release contract), CF-452 (no owner autho
 
 No tag, no Release object, no workflow trigger, no board row status, no board event (the board
 still reads 680 rows / 1233 events), no version stamp, no changelog section, no branch-protection or
+secret-scanning setting. Writes: this section and the header re-bind, in one carrier commit; the
+release-memory ledger record is written after that carrier is pushed.
+
+## Pass `code-factory-releng-2026-12-09-22-45-02` — NO CUT carried (no code change; PRD census re-anchored)
+
+This is fire 1 of this tick id: neither release-memory family carries a key for
+`code-factory-releng-2026-12-09-22-45-02` (`namespaces/releases/event/2026-12/*.jsonl` searched for
+the full tick id, and `namespaces/code-factory/event/2026-12/current.jsonl` searched for the same
+stem; the newest sibling records are the `21-50-13` fire in `releases` and the `19-27-11` pass in
+`code-factory`).
+
+- Measurement window closed `2026-12-09T22:53:00Z` (UTC clock read during the pass).
+- Current tip / published HEAD: `dcfac0ff39d1d5a6c7beb0b250357491e7b2cecf`. `git fetch --no-tags
+  origin main` exit 0 and a separate `git fetch --no-tags gh main` exit 0; then
+  `git rev-list --left-right --count HEAD...origin/main` = `0 0` and `HEAD...gh/main` = `0 0`;
+  `git rev-parse` reads the same 40-character SHA for HEAD, origin/main, gh/main and worker/main.
+  The lane checkout entered this pass one commit behind (`21a7ddf1`); it was advanced with
+  `git merge --ff-only origin/main` on a clean tree, not reset.
+- Candidate carried: `59e155c4498ad148094f855261c629ae292501f1`. **No code path changed:**
+  `git diff --name-only 59e155c4 dcfac0ff -- scripts tests specs prompts config skills examples
+  README.md AGENTS.md LICENSE` exits 0 with **0 paths**. The full range is 10 commits / 14 paths:
+  the two board files, ten `CF-461` audit files, `docs/PRD-code-factory.md`, and this artifact.
+  Because a documentation path (the PRD) did change, every gate below was **re-run at this tip**
+  rather than carried; no result in this section is inherited from an earlier pass.
+- Decision: **NO CUT — NO-GO holds.** No tag, no Release object, no board row status change, no
+  board event, no version stamp, no changelog section, no protection setting.
+- Board: `680` rows / `1239` events at `origin/main` (was 1233 events at the `19-27-11` pass). The
+  delta is the `CF-461` stranded-evidence rebind carrier `66ed1e4e`, which appended events
+  `1234`-`1239` and repointed five already-complete rows. Verified on the published board this
+  pass, by reading each row's `detail.evidence` run ids: `CF-007` → `74cbc641`, `CF-401` →
+  `c78d1397`, `CF-402` → `7266c435`, `CF-404` → `3bf4b96a`, `P5G-10` → `ec7000d0`. `CF-461`
+  itself stays `pending`; no acceptance is claimed for it here.
+- `CF-161`, `CF-452` and `CF-120` were re-read from `origin/main`'s `tasks.jsonl` this pass and all
+  still read `pending`; `CF-452` remains the owner gate (P1, no statement naming a version and a
+  baseline SHA, `defer_review_by` 2026-12-14). The board writes in this range are rebinds and PRD
+  wording, so no owner release statement can be present at this tip.
+
+### Channel probes (fresh, exit statuses asserted)
+
+- `git ls-remote --tags origin` (the `--tags` flag, no pattern): exit 0, **0 tags**.
+- `gh release list --repo coding-hermes/code-factory --limit 10 --json tagName,name,isLatest`:
+  exit 0, **`[]` — 0 Release objects**.
+- Release contract still absent at this tip: `ls VERSION CHANGELOG.md Makefile goreleaser.yml
+  Dockerfile pyproject.toml package.json` reports "No such file or directory" for all seven. The
+  only workflow, `.github/workflows/selftest.yml`, has no tag trigger and no publish job (CF-161).
+  Any cut here is a hand-decided first publication to an unused forge channel and stays owner-gated.
+
+### CI at the exact SHA
+
+- Tip run `48416768678`, head_sha `dcfac0ff…`, workflow `selftest`, status completed, conclusion
+  **success**. Jobs read per job: the `selftest` job success with **8 steps** (checkout, pinned Go
+  toolchain, ruff, `Repo self-test gate`, post steps); the secrets-scanning job (id `148706898817`)
+  success with **5 steps**. No skipped job, no zero-step job.
+- The intervening commit `21a7ddf1` is **RED** — run `48414870285`, conclusion failure. Read, not
+  assumed: the `selftest` job failed at step `Repo self-test gate` with three failing arms, all
+  `section=39`: `cf099-drift` and `cf099-snapshot-green` ("DRIFT: milestone Status block carries no
+  open-defect phrase, so its blocker leg certifies nothing measured: ref=origin/main@21a7ddf1
+  rows=680 events=1239") and `cf099-drift-blocker-red` ("fixture premise lost"). The secrets-scanning
+  job in that same run succeeded. `dcfac0ff` is the repair: it names the eleven open
+  defects inside the census block, which is the phrase the gate reads. So this red is a genuine,
+  now-closed gate hit on a documentation commit, not an intermittent failure carried forward.
+
+### Local gates (this pass, in this worktree at `dcfac0ff`)
+
+- `python3 scripts/board_drift.py check --workdir . --ref origin/main` → `RESULT: OK`, exit 0:
+  680 vs 680 rows, 0 divergent ids, 1239 published events with 1237 event ids identical on both
+  sides (2 rows without an id — pre-existing ledger shape, unchanged by this pass), HEAD ancestry
+  exit 0.
+- `bash docs/audits/cf099-prd-drift-probe.sh` → **OK** (exit 0): `ref=origin/main@dcfac0ff rows=680
+  events=1239 prd_rows=680 prd_events=1239 sections=78 open_blockers=CF-001 CF-002 CF-004 CF-080
+  CF-110 CF-112 CF-132 CF-136 CF-137 CF-138 CF-139 reverse_table_uncovered=none`.
+- `python3 scripts/master_doc_check.py` → **`MASTER-DOC: FAIL`**, exit status captured by
+  redirection = **1**: 63 modules, 54 VERIFIED, **4 errors**, 0 warnings, 13 facts. Same four as
+  every 2026-12-09 pass: `08-scripts-check-scan-scope-py.md` `locator names no file: x.md:1`;
+  `37-specs-envelope-md.md` `locator names no file: internal/scheduler/dispatch_leg.go:742`;
+  `57-docs-prd-code-factory-md.md` `FACT-11 (line 75) does not match the ledger claim`;
+  `00-INDEX.md` claims `25-scripts-node-bus-worker-py.md` is VERIFIED while the gate computed RED.
+  **CF-585 stays live** and already carries the finding.
+- `gitleaks git --log-opts=--all --config .gitleaks.toml --redact --no-banner` → exit status
+  captured by redirection = **0**: 3185 commits, ~141,336,735 bytes (~141.34 MB) scanned across
+  every ref this checkout carries, **no leaks**.
+- `bash tests/selftest.sh` and `./tests/selftest.sh` → **both refused before execution** by the
+  gateway lifecycle guard, identical signature: "the scan budget was exhausted (remote reads at
+  depth 1)". Two bounded attempts, then stopped; local standalone selftest is **UNVERIFIED** on
+  this surface. The hosted `selftest` job at this exact SHA is executed evidence for the same
+  script, cited as CI (above), not as a substitute for a local run. No sandbox guard was routed
+  around.
+
+### GitReins
+
+- Store verified present: `git ls-tree -r --name-only refs/gitreins/history` exit 0, **2966 tree
+  paths**.
+- `git grep -l 'dcfac0ff39d1d5a6c7beb0b250357491e7b2cecf' refs/gitreins/history --
+  '*/verdict.json'` → **exit 1, 0 matches**. Positive control on the same ref and pathspec
+  (`git grep -l '6541a1f1' …`) → exit 0 with three verdict paths, so the search shape is valid and
+  the tip genuinely carries no verdict: candidate GitReins status **UNVERIFIED**.
+- Nearest graded ancestors, by ancestry distance to the tip: `85175c33bf8f936e73792c658ee7e4035333bdbc`
+  (distance 21) and `6541a1f1c438e021faf5e15da1bdca5ea50c85c4` (distance 22), both `passed:false`,
+  `pass_class: degraded`.
+
+### Dogfood
+
+- No candidate-bound dogfood bundle. The newest record this lane can still see is
+  `code-factory-dogfood-2026-11-23-15-03-37`, which exists only as untracked harness state inside
+  other lane worktrees (`<worktree>/.coding-hermes/evidence/`); grepping it for `dcfac0ff`,
+  `59e155c4` and `7da607ad` returns nothing, so it binds neither this tip nor the carried
+  candidate. Tip coverage **UNVERIFIED**; `CF-489` remains the open user-visible defect.
+
+### Commit census (re-derived at THIS tip)
+
+Helper `conventional-commit-census.py`, range
+`d948c168589802cb7c8ba191f4896ccbb2df3248^{commit}..dcfac0ff`: `non_merge_total=1989`,
+`sum_check=1989` — feat 54, fix 219, perf 7, docs 430, chore 221, test 30, style 10, ci 1
+(recognized conventional 972), other conventional 930 (`board` 815, `handbook` 29, `dogfood` 23,
+`releng` 22, `sync` 8, `ops` 5, `specs` 3, `close` 3), non-conventional 87 (derived so the buckets
+sum). Breaking subjects 0, `BREAKING CHANGE` footers 0 — a structural marker scan, not a
+compatibility proof. The range grew by 4 commits over the `19-27-11` pass (1985 → 1989): three
+releng/board/PRD commits and this pass's predecessor. Bump proposal, informational only because no
+release contract exists to authorize it: **`v0.1.0`** (helper `bump_rule=minor`).
+
+### Posture (fresh)
+
+- `gh api repos/coding-hermes/code-factory` → `private: false`, `visibility: public`,
+  `archived: false`, `license.spdx_id: MIT`, `default_branch: main`, `pushed_at:
+  2026-12-09T22:07:39Z`; `LICENSE` in the tree.
+- `security_and_analysis`: secret scanning **enabled**, secret-scanning push protection
+  **enabled**; non-provider-pattern scanning, validity checks and Dependabot security updates
+  **disabled** (inherited, not mutated this pass).
+- `branches/main/protection` → HTTP 404 "Branch not protected"; `rulesets` → `0` — **CF-120 live**.
+- Secret-scanning alerts: 1 total, **0 open** (the single alert is `resolved`).
+
+### Known issues for any future cut
+
+CF-489 (node create dies at bunkerd's slice-limits stage — P1), CF-585 (live document ledger red at
+the tip while CI is green), CF-161 (no release contract), CF-452 (no owner authorization), CF-120
+(unprotected `main`), CF-586 (tier-2 judge cap band reads FAIL on `band:pass` verdicts).
+
+Two board-hygiene observations from the `CF-461` rebind, neither blocking and neither repaired here
+(this lane does not mutate closed rows): `CF-402`'s `detail.evidence` lists the run `7266c435`
+twice, and `P5G-10` lists the same run in two spellings (`2026-11-28/ec7000d0` and `ec7000d0`).
+
+### Not mutated (this pass)
+
+No tag, no Release object, no workflow trigger, no board row status, no board event (the board
+still reads 680 rows / 1239 events), no version stamp, no changelog section, no branch-protection or
 secret-scanning setting. Writes: this section and the header re-bind, in one carrier commit; the
 release-memory ledger record is written after that carrier is pushed.
