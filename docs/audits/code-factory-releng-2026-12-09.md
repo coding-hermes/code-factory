@@ -1,8 +1,11 @@
 # code-factory releng readiness — 2026-12-09
 
-Latest pass: tick `code-factory-releng-2026-12-09-11-54-16`, candidate
-`208dc6ed5f4e08316acec72d9f616b10940b86a1` (section at the end of this file). The pass
-before it, `code-factory-releng-2026-12-09-10-44-14`, finished its measurements at
+Latest pass: tick `code-factory-releng-2026-12-09-12-50-30`, candidate
+`3e288fc8137e4292c112097a2f94581da82d8f03` (section at the end of this file); it re-probed
+every gate at that tip and carried the NO-GO decision unchanged. The pass before it,
+`code-factory-releng-2026-12-09-11-54-16`, measured candidate
+`208dc6ed5f4e08316acec72d9f616b10940b86a1`. The pass
+before that, `code-factory-releng-2026-12-09-10-44-14`, finished its measurements at
 `26d82e73` but its carrier commit was refused by the pre-commit selftest, so its draft and
 two audit events ended the tick unpublished; the `11-54-16` carrier lands that draft together
 with its own steward pass. Sections from `## Decision` through the `06-03-35` pass's
@@ -441,4 +444,128 @@ events `1232` (CF-452 audit, this tick) and `1233` (CF-585 recheck, this tick), 
 status block describing this carrier, carried by an event-only commit plus two gate-repair
 commits that changed this artifact alone. The release-memory ledger record is written after the
 carrier is pushed.
+
+## Pass — tick `code-factory-releng-2026-12-09-12-50-30` (decision carried; no cut)
+
+**NO CUT — NO-GO holds. No tag, no Release object, no board row status change, no version stamp,
+no changelog section.**
+
+Candidate `3e288fc8137e4292c112097a2f94581da82d8f03` — this worktree's HEAD, `origin/main` after
+`git fetch --no-tags origin main` (exit 0) and `gh/main` after a separate `git fetch --no-tags gh
+main` (exit 0); `git rev-list --left-right --count <remote>/main...HEAD` = `0 0` on each remote.
+No other process held this worktree at tick start (a `/proc/<pid>/cwd` census over the workdir
+returned only this tick's own shell), and no stale index lock was present.
+
+### Product identity against the candidate the last section binds
+
+- `git diff --name-only 208dc6ed..3e288fc8 -- . ':!.coding-hermes'` → exit 0, exactly **two
+  documentation paths** (`docs/PRD-code-factory.md`, this artifact) and **0** paths under
+  `scripts/`, `tests/`, `specs/`, `skills/`, `prompts/`, `config/`, `patches/`, `examples/`.
+- Whole range: **3 paths** (the third is `.coding-hermes/board/events.jsonl`).
+- No shipped behaviour moved across the range, so every gate result measured at an earlier
+  endpoint is labelled carried wherever this pass did not re-run it. This pass re-ran the
+  in-tree checkers listed below rather than inheriting their colours.
+
+### Why the gate is still shut (row states re-read from the board this pass)
+
+- CF-161 (`pending`) — no release contract: `VERSION`, `CHANGELOG*`, `Makefile`,
+  `goreleaser.yml`, `Dockerfile`, `scripts/release*`, `pyproject.toml`, `package.json`,
+  `Cargo.toml` and `setup.py` are all absent from the tree.
+- CF-452 (`pending`, P1) — release readiness 2026-11-16 is NO-GO; `defer_review_by` 2026-12-14
+  and still no owner statement naming a version and a baseline SHA on the row or in the event
+  ledger.
+- CF-120 (`pending`) — `gh api repos/coding-hermes/code-factory/branches/main/protection` →
+  HTTP 404 "Branch not protected"; `.../rulesets` → `[]`. Posture finding, not by itself a cut
+  blocker.
+- CF-585 (`pending`) — the live document ledger is still red while CI is green (measured below).
+
+First publication to a previously unused forge channel stays owner-gated. A lane brief is not
+that authorization, and silence is not consent.
+
+### Channel probes (fresh this pass, exit status asserted)
+
+- `git ls-remote --tags origin` (`--tags` flag, no pattern) → exit 0, **0 tags**.
+- `gh release list --repo coding-hermes/code-factory --limit 20` → exit 0, **0 releases**.
+- The only workflow in the tree is `.github/workflows/selftest.yml`; its `on:` block is
+  `push: branches: [main]`, `pull_request`, `workflow_dispatch` — no tag trigger, no publish
+  job, no registry credential. There is no in-tree publisher to route a cut through, so
+  `gh release create` here would be a first publication decided by hand, not by a repository
+  contract.
+
+### CI at the exact SHA
+
+- Run `48303303414`, head_sha `3e288fc8137e4292c112097a2f94581da82d8f03`, workflow `selftest`,
+  event `push`, status completed, conclusion **success**.
+- job `selftest`: success, **8/8 steps** executed (checkout, pinned Go toolchain, ruff install,
+  "Repo self-test gate", post steps).
+- job `secrets`: success, **5/5 steps** executed. That job scans the checkout in directory mode,
+  so this line makes a tree-scope claim only; the history-scope claim below comes from the local
+  full-ref scan, not from CI.
+- No skipped job, no zero-step job, no failure annotation on either job.
+
+### Local verification (this pass, in this worktree at the candidate)
+
+- `python3 scripts/board_drift.py check --workdir . --ref origin/main` → **RESULT: OK**
+  (exit 0): 680 vs 680 rows, 0 divergent ids, 1233 events / 1231 ids identical on both sides,
+  HEAD ancestry exit 0, sha256 parity on both board files.
+- `bash docs/audits/cf099-prd-drift-probe.sh` → **OK** (exit 0), measured
+  `ref=origin/main@3e288fc8 rows=680 events=1233 prd_rows=680 prd_events=1233 sections=78`.
+- `python3 scripts/master_doc_check.py` → exit 1, `MASTER-DOC: FAIL`, 63 modules, 54 VERIFIED,
+  **4 errors**, the identical set to the two prior passes: unit 08
+  `locator names no file: x.md:1`; unit 38
+  `locator names no file: internal/scheduler/dispatch_leg.go:742`; unit 57 FACT-11 (no shared
+  content word); `00-INDEX.md` claims `25-scripts-node-bus-worker-py.md` is VERIFIED while the
+  gate computed RED. **CF-585 stays live**; no duplicate row filed, since the owning row already
+  carries the finding and event `1233`.
+- `gitleaks git --log-opts=--all --config .gitleaks.toml --redact --no-banner` → exit 0,
+  **3171 commits / 141,028,991 bytes scanned across every ref this checkout carries, no leaks**.
+- `bash tests/selftest.sh` direct invocation → **refused** by the gateway lifecycle guard with
+  the identical signature recorded by `06-03-35`, `10-44-14` and `11-54-16` ("the scan budget
+  was exhausted (remote reads at depth 1)") — the fourth fire. The standalone local suite is
+  therefore **UNVERIFIED** on this pass; the same suite does run inside this carrier's own
+  pre-commit gate, and that guard log is cited in the carrier commit message. A guard-driven run
+  is not claimed as a substitute for the requested standalone one.
+
+### GitReins
+
+- Store verified present before searching: `refs/gitreins/history` → `git ls-tree -r
+  --name-only` exit 0, **2966 tree paths**, **894** `verdict.json` blobs.
+- `git grep -l '3e288fc8137e4292c112097a2f94581da82d8f03' refs/gitreins/history --
+  '*/verdict.json'` → **exit 1, 0 matches**. No verdict binds the candidate; candidate GitReins
+  status **UNVERIFIED**. Nearest graded ancestors `6541a1f1` (run `df32b299`) and `85175c33`
+  (run `f42684e3`), both `passed:false` / `pass_class: degraded`, are carried context from
+  `06-03-35` and were not re-read this pass.
+
+### Dogfood
+
+- No dogfood bundle binds the candidate; coverage **UNVERIFIED**. CF-489 (`pending`, P1 — node
+  create dies at bunkerd's slice-limits stage on both answering hosts) remains the leading
+  user-visible defect for any future cut.
+
+### Posture (fresh)
+
+- `gh api repos/coding-hermes/code-factory` → `private:false`, `visibility:public`,
+  `license.spdx_id: MIT`; `LICENSE` present in the tree.
+- `security_and_analysis`: secret scanning **enabled**, secret-scanning push protection
+  **enabled**; non-provider-pattern scanning, validity checks and Dependabot security updates
+  **disabled** (inherited setting, not mutated this pass).
+- `main` unprotected (404) and no repository rulesets (`[]`) — CF-120 live.
+- This carrier introduces no secret and no internal endpoint: its only added bytes are prose in
+  this artifact, the full-ref scanner run above covers its history, and the pre-commit gate's
+  publish-path arm grades the staged index for host-home literals.
+
+### Known issues for any future cut
+
+CF-489 (node create dies at bunkerd's slice-limits stage — P1), CF-585 (live document ledger red
+at the tip while CI is green), CF-161 (no release contract), CF-452 (no owner authorization),
+CF-120 (unprotected `main`), CF-586 (tier-2 judge cap band reads FAIL on `band:pass` verdicts).
+
+### Not mutated (this pass)
+
+No tag, no Release object, no workflow trigger, no board row status, no version stamp, no
+changelog section, no branch-protection or secret-scanning setting. No board event was appended:
+this pass found no new defect, and the two owning rows (CF-452, CF-585) already carry events
+`1232`/`1233`, so the event ledger still reads 680 rows / 1233 events and the PRD status block
+is untouched. Writes: this section and the header re-bind, in one carrier commit. The
+release-memory ledger record is written after the carrier is pushed.
 
