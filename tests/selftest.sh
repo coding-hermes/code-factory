@@ -7807,6 +7807,35 @@ else
 fi
 rm -rf "$tmpd"
 # END master-doc-reachability
+# CF-585: grade the actual checkout, not just the fixtures above. Keep the red control
+# on a scratch copy of the same ledger; the source repository remains the locator base.
+# This is part of section 52, so the numbered-section and arm census does not change.
+master_doc_live_check() {
+  (cd "$HERE" && env -u CF_MASTER_DIR python3 "$HERE/scripts/master_doc_check.py" "$@")
+}
+say "  section 52 live ledger (CF-585): real checkout and broken-locator control"
+tmpd=$(mktemp -d)
+master_doc_live_check > "$tmpd/live.out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && grep -Eq '^[1-9][0-9]* module\(s\): .* 0 error\(s\)' "$tmpd/live.out" \
+  && grep -Fxq 'MASTER-DOC: PASS' "$tmpd/live.out"; then
+  say "  PASS  live document ledger — nonempty, zero errors (exit $rc)"
+else
+  say "  FAIL  live document ledger (exit $rc)"; selftest_fail cf585-live-ledger
+  sed 's/^/    | /' "$tmpd/live.out"
+fi
+mkdir -p "$tmpd/units"
+cp "$HERE"/docs/handbook/appendices/units/*.md "$tmpd/units/"
+printf '\nCF-585 seeded missing locator: `cf585-nonexistent-locator.py:1`\n' >> "$tmpd/units/08-scripts-check-scan-scope-py.md"
+master_doc_live_check "$tmpd/units" > "$tmpd/red.out" 2>&1; rc=$?
+if [ "$rc" -ne 0 ] \
+  && grep -Fq 'FAIL  locator names no file: cf585-nonexistent-locator.py:1' "$tmpd/red.out" \
+  && grep -Fxq 'MASTER-DOC: FAIL' "$tmpd/red.out"; then
+  say "  PASS  live-ledger scratch copy refuses seeded broken locator (exit $rc)"
+else
+  say "  FAIL  live-ledger broken-locator control (exit $rc)"; selftest_fail cf585-broken-locator
+  sed 's/^/    | /' "$tmpd/red.out"
+fi
+rm -rf "$tmpd"
 # END master-doc-selection
 
 # CF-311: existence was never correspondence. The gate asked "is FACT-09 in the ledger?" and never

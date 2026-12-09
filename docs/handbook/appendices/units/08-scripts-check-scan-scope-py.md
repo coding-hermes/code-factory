@@ -115,7 +115,7 @@ ln -s "$F/gone.md" "$F/J/$X"
 printf '%s\n' '| Secrets | Gitleaks detected nothing | clean |' > "$F/L/$G"   # bad form: capitalised claim, no span, no --log-opts
 printf '%s\n' 'A gitleaks run described in prose: we did not pass --log-opts here.' > "$F/M/$G"
 printf '%s\n' '| Secrets | `Gitleaks detect --log-opts="--all"` | clean |' > "$F/L2/$G"
-printf '%s\n' 'The gate prints `FAIL  audit-scope: x.md:1 gitleaks claim names no --log-opts` on a violation.' > "$F/M2/$G"
+printf '%s\n' 'The gate prints `FAIL  audit-scope: <relpath>:<line> gitleaks claim names no --log-opts` on a violation.' > "$F/M2/$G"
 printf '| Secrets | `gitleaks detect` \xff\xfe | clean |\n' > "$F/N/$G"        # bad form: no --log-opts
 printf '%s\n' 'clean line' 'gitleaks one' 'gitleaks two --log-opts="--all"' 'gitleaks three' > "$F/O/$G"   # bad form: no code span on the claim lines
 printf '%s\n' 'gitleaks fixed one' 'gitleaks fixed two' > "$F/O/$X"   # bad form: no --log-opts
