@@ -525,6 +525,12 @@ that authorization, and silence is not consent.
   therefore **UNVERIFIED** on this pass; the same suite does run inside this carrier's own
   pre-commit gate, and that guard log is cited in the carrier commit message. A guard-driven run
   is not claimed as a substitute for the requested standalone one.
+- The carrier commit did run it: `git commit` through the normal pre-commit gate executed
+  `tests (full)` → **PASS**, `exit_code=0`, `wall=274.7s`, `SELFTEST: PASS`, `EXIT=0`
+  (`.gitreins/logs/guard-20261209T125921.644569Z.log`); the secrets arm passed and the only
+  skipped check is `lint=no staged files` (no Python staged). That is a measured local green at
+  the exact tree this carrier ships. It stands beside the refused standalone invocation above
+  and does not convert it into a verified run.
 
 ### GitReins
 
