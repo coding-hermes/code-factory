@@ -1345,3 +1345,14 @@ No tag, no Release object, no workflow trigger, no board row status, no board ev
 still reads 680 rows / 1239 events), no version stamp, no changelog section, no branch-protection or
 secret-scanning setting. Writes: this section and the header re-bind, in one carrier commit; the
 release-memory ledger record is written after that carrier is pushed.
+
+### Commit gate (this pass)
+
+The carrier commit ran the repository's own Tier 1 guard, and that is where the full suite actually
+executed at this tree: `[PASS] tests (full) passed=true exit_code=0 wall=282.9s`, with the suite's
+own `SELFTEST: PASS` / `EXIT=0`, `[PASS] secrets` clean, and `[SKIP] lint` because the stage held no
+lintable files (markdown only). Guard log `.gitreins/logs/guard-20261209T230046.599362Z.log` — that
+log is gitignored harness state, described here rather than cited as a repository path. So the local
+full-suite evidence for `dcfac0ff` is **PASS under the commit gate**; only the standalone
+`bash tests/selftest.sh` invocation shape stays UNVERIFIED, for the guard-refusal reason recorded
+above.
