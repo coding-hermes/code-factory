@@ -707,6 +707,15 @@ informational only because no contract exists to authorize it: **`v0.1.0`**, unc
   family. A prior-partition search for this tick id in both namespaces returned 0 rows, so this
   is fire 1 and no ordinal collides.
 
+### Open follow-up
+
+- CF-452's `detail.evidence` still binds only the two 2026-11-16 runs (`43887027423`,
+  `43936119176`) and the 2026-11-16 readiness artifact — it names no candidate after 2026-11-16
+  and does not name this artifact. The row is owner-gated and pending, so no lane may close or
+  re-decide it, and this verify-only pass does not rewrite another lane's evidence array on a
+  shared board; the gap is recorded here so the next reader does not take those bindings as
+  current. It changes no decision: the owner gate is unchanged either way.
+
 ### Known issues for any future cut
 
 CF-489 (node create dies at bunkerd's slice-limits stage — P1), CF-585 (live document ledger red
@@ -719,6 +728,6 @@ No tag, no Release object, no workflow trigger, no board row status, no version 
 changelog section, no branch-protection or secret-scanning setting. No board event was appended:
 this pass found no new defect and the owning rows already carry their events, so the ledger still
 reads 680 rows / 1233 events and the PRD status block is untouched. Writes: this section and the
-header re-bind, in one carrier commit. The release-memory ledger record is written after the
-carrier is pushed.
+header re-bind, plus the open-follow-up bullet above, in two carrier commits. The release-memory
+ledger record is written after the first carrier is pushed.
 
