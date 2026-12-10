@@ -1,17 +1,22 @@
 # code-factory releng readiness — 2026-12-09
 
-Latest pass: tick `code-factory-releng-2026-12-10-07-44-37` (pass-01, fire 1) at measured tip
-`9729782f7c01e22a6cdddf2f772a407c0aa07402` (section at the end of this file). **Zero-delta carry:**
-`1ab62174..9729782f` is 1 commit / 1 path — this artifact — and the exclusion diff
-`-- . ':!.coding-hermes' ':!docs/audits'` exits 0 with 0 bytes of output, so the product tree is
-byte-identical to the tree the previous pass measured. Every carrier, posture and channel probe was
-re-run fresh at the new tip (CI run `48496824847` green at that exact SHA); the NO-GO holds on the
-unchanged authority gate (CF-161: no release contract; CF-452: no owner authorization naming a version
-and baseline). Measurement window closed `2026-12-10T07:56Z`.
-The pass before it, `code-factory-releng-2026-12-10-07-07-06` (pass-01, fire 1), measured tip
-`1ab621748e62dbd2d13b9dbcca72c9a00813e356` (carrier `9729782f`), also a zero-delta carry: the NO-GO held on the unchanged
-authority gate (CF-161: no release contract; CF-452: no owner authorization naming a version and baseline).
-Its measurement window closed `2026-12-10T07:12Z`.
+Latest pass: tick `code-factory-releng-2026-12-10-09-30-44` (pass-01, fire 1) at measured tip
+`c8cb0dc96d205065cb8556fe2040cf4b1719f1a1` (section at the end of this file). **Zero-delta carry
+with one upgraded gate:** the product tree is byte-identical to the tree the last fresh pass measured
+(exclusion diff `-- . ':!.coding-hermes' ':!docs/audits'` over `1ab62174..c8cb0dc9` exits 0 with 0
+bytes of output; the whole range is 2 commits / 1 path, this artifact), and the local full suite was
+EXECUTED at the exact tip this pass through the repository's guard rather than carried. Tip hosted CI
+run `48505083221` is green at that SHA. The NO-GO holds on the unchanged authority gate (CF-161: no
+release contract; CF-452: no owner authorization naming a version and baseline).
+Measurement window closed `2026-12-10T09:48Z`.
+The pass before it, tick `code-factory-releng-2026-12-10-07-44-37` (pass-01, fire 1), measured tip
+`9729782f7c01e22a6cdddf2f772a407c0aa07402` as a zero-delta carry over
+`1ab62174..9729782f` (1 commit / 1 path — this artifact), with CI run `48496824847` green at that
+exact SHA and the NO-GO holding on the same authority gate; its measurement window closed
+`2026-12-10T07:56Z`.
+`code-factory-releng-2026-12-10-07-07-06` (pass-01, fire 1) before that measured tip
+`1ab621748e62dbd2d13b9dbcca72c9a00813e356` (carrier `9729782f`), also a zero-delta carry on the same
+authority gate; its measurement window closed `2026-12-10T07:12Z`.
 Before that, `code-factory-releng-2026-12-10-06-24-12`, measured tip
 `2ad683d60d534c3a686011c3901a7763700454fb`. That pass was FRESH, not
 a carry: the product tree moved **8 paths (+44/-4)** across `39b63103..2ad683d6` — CF-585's fix plus the
@@ -2118,3 +2123,111 @@ cited):
 
 The guard's own `secrets` arm and the local full-history scan above are separate executions and both
 clean.
+
+## Pass `code-factory-releng-2026-12-10-09-30-44` — zero-delta carry, local suite executed at the tip
+
+Measured at `2026-12-10T09:30Z`–`09:48Z`. Candidate `c8cb0dc96d205065cb8556fe2040cf4b1719f1a1` =
+`origin/main` after `git fetch --no-tags origin main` (exit 0); `HEAD...origin/main` 0 ahead / 0
+behind, `origin/main...gh/main` 0/0. Decision: **NO CUT** (NO-GO on first publication, unchanged).
+
+### Product identity (fresh)
+
+- Exclusion diff `git diff --name-only 1ab62174 c8cb0dc9 -- . ':!.coding-hermes' ':!docs/audits'` →
+  exit 0, **0 bytes of output**. Product tree byte-identical to the tree the last FRESH pass
+  (`06-24-12`, tip `2ad683d6`, decision anchor `1ab62174`) measured.
+- Whole range `1ab62174..c8cb0dc9` → 2 commits, 1 path (`docs/audits/code-factory-releng-2026-12-09.md`),
+  both commits this lane's own carriers. The immediately preceding fire (`09-21-20`) measured the
+  same commit, so this is the same candidate, re-probed rather than re-decided.
+
+### Build and local gate (EXECUTED this pass, not carried)
+
+- A detached clean worktree at the exact candidate was created from this checkout and the
+  repository's own gate run there: `gitreins guard --full --scope tree --json` → **exit 0**,
+  `outcome: pass`, `passed: true`, `degraded: false`, `skippedSteps: []`, `generatedAt`
+  `2026-12-10T09:41:50.302606+00:00`.
+- Per-check results from that document: `secrets` pass (whole tree), `lint` pass (ruff + format,
+  130 tracked files), `tests` pass — the full suite, whose own terminal line is `SELFTEST: PASS`.
+  Three checks, none skipped. This is the first pass in this chain where the local full suite is
+  executed evidence at the tip instead of a carried label.
+- The direct `bash tests/selftest.sh` path remains refused **before execution** by the gateway
+  lifecycle guard (scan budget exhausted, remote reads at depth 1). One bounded attempt was made in
+  this pass and produced the identical signature recorded by earlier fires, so that standalone path
+  stays UNVERIFIED as an environmental ceiling — the guard command above is the executed local leg,
+  not a substitute for it. No guard was routed around.
+- The guard emitted one config warning: `guards.lint_command: unknown key`. That key is a documented
+  no-op on this repository (its `CF-031` comment sits above it in `config.yaml`: the lint lane picks
+  scope from staged extensions and never reads that key); lint still ran and passed on the default
+  lane. Hygiene note only, no row filed.
+
+### Tip CI (fresh, exact SHA)
+
+- `gh run list --repo coding-hermes/code-factory --limit 20`: 20 runs read; **19 completed success,
+  1 completed failure** (`48414870285` at `21a7ddf1`, 2026-12-09T21:57Z — three days and five green
+  main tips before this candidate, superseded, not a tip signal). No in-progress, queued or empty
+  conclusion in the set.
+- Tip run `48505083221` — `headSha` `c8cb0dc96d205065cb8556fe2040cf4b1719f1a1`, `status: completed`,
+  `conclusion: success`, created `2026-12-10T08:29:29Z`. Jobs and steps read individually:
+  the `secrets` job (hosted secret scan) 5/5 steps success; `selftest` 8/8 steps success (checkout, pinned Go
+  toolchain, ruff, `Repo self-test gate`, post steps). Zero skipped jobs, zero zero-step jobs.
+  Only workflow in the tree is `selftest.yml` with `on: push: branches: [main]` — there is no tag
+  trigger and no publish job.
+
+### Channels and release tooling (fresh)
+
+- `git ls-remote --tags origin` → exit 0, **0 refs**. `gh release list --repo
+  coding-hermes/code-factory --limit 20` → exit 0, **0 rows**. The publisher path has never executed:
+  this is still a FIRST PUBLICATION whatever the commit count says.
+- Release tooling / version surface: **absent**. `git ls-files` shows no `VERSION`, `CHANGELOG*`,
+  `Makefile`, `goreleaser.yml`/`.goreleaser.yml`, `Dockerfile`, `pyproject.toml`, `package.json`,
+  `go.mod`, `scripts/release*` and no release doc with a contract; the only matches for `release`
+  are this readiness artifact and `tests/test_release_manifest_vector.py`.
+  `make release VERSION=vX.Y.Z` has nothing to invoke.
+
+### Commit census (fresh, root..tip, no tag anchor exists)
+
+Root `d948c168589802cb7c8ba191f4896ccbb2df3248`; `git rev-list --count` = **2088** commits,
+**2000** with `--no-merges`. Subject classification over the non-merge set: `feat` **54**,
+`fix`/`perf` **227**, other conventional types **1544**, non-conventional residual **175**
+(54+227+1544+175 = 2000). Breaking markers: subject `type!` **0**; message-phrase hits **3**
+(`e3b54617`, `e0adf406`, `1466e445`) — every one is bookkeeping prose quoting the phrase, no
+breaking footer. Informational bump proposal only, since no contract exists to authorize one:
+**`v0.1.0`**.
+
+### GitReins verdicts and dogfood
+
+- `git grep -l <candidate> refs/gitreins/history` → **exit 1, no match**, run without a truncating
+  pipeline; positive control in the same ref/pathspec found **966** verdict paths, so the search
+  executed. No verdict binds this candidate: judge coverage at the tip **UNVERIFIED** (not checked
+  by a tier-2 judge at this SHA). Nearest ancestor bindings were not re-enumerated this pass.
+- Dogfood: the repository's dogfood log (`dogfood-log.md`) ends at delivery 13 on **2026-11-23**;
+  no dogfood run exists at or near this tip. Dogfood coverage **UNVERIFIED**, named gap, no row
+  opened here (the log is compiled by the dogfood lane, not this one).
+
+### Posture (fresh)
+
+- `gh api repos/coding-hermes/code-factory` → `visibility: public`, `archived: false`, `license.spdx_id: MIT`,
+  `default_branch: main`; `LICENSE` present in the tree.
+- `security_and_analysis`: secret scanning **enabled**, push protection **enabled**, non-provider
+  patterns **disabled**, validity checks **disabled**, Dependabot security updates **disabled**
+  (read back, nothing mutated).
+- Branch protection: `branches/main/protection` → HTTP **404 "Branch not protected"**; `rulesets` →
+  **0**. **CF-120 live** on a public repository every fleet lane pushes to.
+- Secret-scanning alerts: `?state=open` → **0**; one historical alert (number 1, Slack token type,
+  resolution `used_in_tests`, 2026-11-02) — resolved, test fixture.
+- Remote ref inventory: `git ls-remote origin` → **147 refs**, **129 heads**. The unreachable-commit
+  and `master`-lineage census is **carried** from CF-453 (not re-measured this pass).
+
+### Authority gate (unchanged)
+
+CF-161 (no release contract: version scheme, tag meaning, notes source, publication trigger, artifact
+procedure) and CF-452 (owner statement naming version AND baseline SHA) both remain **pending**;
+CF-452 is `deferred: true` with `defer_review_by: 2026-12-14` and its TRIAGE-001 question to the owner
+is unanswered. The default on a gated cut is no cut, so silence keeps it uncut.
+
+### Not mutated (this pass)
+
+No tag, no Release object, no workflow trigger, no branch-protection or scanning setting, no version
+stamp, no changelog section, no board row status, no board event (board still 680 rows / 1240 events
+at census). Writes: this section and the header re-bind, in one carrier commit; the release-memory
+ledger record follows the carrier push and its CI read. No worker dispatched (`WAVE_BUDGET: 2`, and
+this lane's decision needs no code change).
