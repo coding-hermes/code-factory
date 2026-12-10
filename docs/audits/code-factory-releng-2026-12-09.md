@@ -1,6 +1,15 @@
 # code-factory releng readiness — 2026-12-09
 
-Latest pass: tick `code-factory-releng-2026-12-10-12-04-32` (pass-01, fire 1) at measured tip
+Latest pass: tick `code-factory-releng-2026-12-10-13-53-43` (pass-01, fire 1) at measured tip
+`75a2ecd84d2af2d36bcfa617869f0f3be2b3f3e0`. **Fresh probe, not a carry:** this fire re-executed the
+repository guard itself in a detached clean worktree at that exact SHA — `gitreins guard --full
+--scope tree` exit 0, `pass`, three checks (secrets clean whole tree, lint clean over 130 tracked
+files, full suite `SELFTEST: PASS` EXIT=0), wall `2026-12-10T13:59:17Z`→`14:04:33Z`, log
+`20261210T140433Z` at 97764 bytes. Hosted CI run `48550500628` is `completed/success` at the same
+SHA. The NO-GO holds on the unchanged authority gate (CF-161: no release contract; CF-452: no owner
+authorization naming a version and baseline), and this fire files **CF-587**, the lane-cadence
+finding below. Measurement window closed `2026-12-10T14:12Z`.
+The pass before it, tick `code-factory-releng-2026-12-10-12-04-32` (pass-01, fire 1) at measured tip
 `f7bd388c3fc39538ffefb034a4cb1d5f432bd256` (section at the end of this file). **Fresh probe, not a
 carry:** the product tree moved one documentation path (`docs/PRD-code-factory.md` census prose) over
 `c8cb0dc9..f7bd388c`, so the local gate was re-EXECUTED at the tip — `gitreins guard --full --scope
@@ -2375,3 +2384,80 @@ to the owner is unanswered. The default on a gated cut is no cut: silence keeps 
   `rev-list --left-right --count` is 0/0 on each pair.
 - Carrier CI: run **`48548377692`** on `72964860` — `completed/success`; `selftest` 8/8 steps,
   hosted `secrets` job 5/5 steps. Carrier 1 (`cd96933c`) shares that push and has no run of its own.
+
+## Pass `2026-12-10-13-53-43` — NO CUT, fresh local gate at `75a2ecd8`, lane cadence filed as CF-587
+
+Lane tick `code-factory-releng-2026-12-10-13-53-43`, pass-01, fire 1. First fire of this tick id:
+release memory namespace `code-factory` held 20 lane tick ids for 2026-12-10 before it
+(`01-05-53` … `13-39-19`), none of them this one, so no ordinal collision and no re-fire carry was
+available.
+
+### Decision
+
+**NO CUT — NO-GO holds. No tag, no Release object, no version stamp, no changelog section.**
+
+The authority gate is unchanged at this tip and was re-read from the on-disk board, not from prose:
+
+- `CF-161` (`pending`) — the repo has no release contract. Re-probed this fire, every named surface
+  absent: `VERSION`, `CHANGELOG.md`, `CHANGELOG`, `Makefile`, `package.json`, `pyproject.toml`,
+  `go.mod`, `.goreleaser.yml`, `goreleaser.yml`, `Dockerfile`; the only workflow is
+  `.github/workflows/selftest.yml`, triggered on `push: branches: [main]` and `pull_request` — there
+  is no tag trigger, so a tag would publish nothing on its own, and nothing in the tree publishes a
+  Release.
+- `CF-452` (`pending`, `defer_review_by 2026-12-14`) — no owner statement naming a version and a
+  baseline SHA exists on the row or in the board event ledger.
+- Forge channel empty on both surfaces: `git ls-remote --tags origin` (the `--tags` flag, not a
+  trailing-slash pattern) returns 0 refs with exit 0; `gh release list --repo coding-hermes/code-factory`
+  returns 0 objects with exit 0. The two local safety tags (`safety-code-factory-align-20261101`,
+  `safety-cf-main-strand-20261103`) have no remote counterpart.
+- `CF-120` (`pending`) — posture finding, not by itself a cut blocker, but live: branch protection
+  `404 "Branch not protected"`, repo rulesets `[]`.
+
+### Evidence table (all measured by this fire, UTC)
+
+| id | state | value |
+| --- | --- | --- |
+| candidate | measured | `75a2ecd84d2af2d36bcfa617869f0f3be2b3f3e0` |
+| ancestry | measured | `HEAD` = `origin/main` = `gh/main` = `worker/main`; `rev-list --left-right --count 0/0`; working tree porcelain empty |
+| local gate | FRESH PASS | `gitreins guard --full --scope tree`, exit 0, `pass`, 3/3 checks, wall `13:59:17Z` to `14:04:33Z`, log `20261210T140433Z` (97764 bytes), tail `SELFTEST: PASS` / `EXIT=0` |
+| secrets | FRESH clean | whole tracked tree, guard check `secrets` pass |
+| lint | FRESH clean | 130 tracked files, guard check `lint` pass |
+| hosted CI | FRESH green | run `48550500628` at `75a2ecd8`, `completed/success` |
+| GitReins verdict | FRESH negative | `git grep -l 75a2ecd8… refs/gitreins/history` exit 1 (no match); store readable, 2973 paths, 896 `verdict.json`; no verdict names the candidate |
+| dogfood | UNVERIFIED | `.coding-hermes/dogfood-log.md` ends 2026-11-23 |
+| product delta | carried context | `f7bd388c..75a2ecd8` = 3 commits, 4 paths; the only product path excluding the board and this artifact directory is `docs/PRD-code-factory.md` (1 line, census prose), measured by the `12-04-32` pass |
+| posture | measured | public, MIT, `archived false`, secret scanning enabled, push protection enabled, non-provider patterns disabled, validity checks disabled, branch protection 404, rulesets `[]` |
+| release tooling | absent | census above; no release/publish/version helper under `scripts/` (`ls scripts | grep -Ei 'releas|publish|version'` exit 1) |
+| tags / Releases | 0 / 0 | as above |
+
+### Lane cadence — filed as CF-587
+
+This fire is the 21st identical NO CUT of 2026-12-10 for this lane, on a SHA whose unblock is one
+owner statement (`CF-452`) plus a release contract (`CF-161`). The lane cannot clear either, and
+re-measurement does not move them. Measured from the live scheduler database (path read from the
+running `schedulerd`'s `/proc/<pid>/cmdline`, never a copied `scheduler.db`):
+
+- `projects` row `code-factory-releng`: `enabled=1`, `admission_mode=cooldown`, `cooldown_s=86400`,
+  `cooldown_pin_s=86400`, `adaptive_cooldown=0`.
+- `ticks` rows for `project_name='code-factory-releng'` with `created_at` on 2026-12-10: **13** (this
+  fire is the newest, `08:53-05:00` = `13:53Z`), `sum(tokens_in)` = **72,700,125**; individual rows
+  range 2,396,557 to 12,264,458 input tokens; outcomes 5 `dry_run`, 8 carrying commits; `cost_usd` 0
+  (plan seats, so the burn is context, not dollars).
+- Release memory holds **20** lane tick ids for the same day, so 7 ledgered fires have no scheduler
+  `ticks` row at all. Which path bypassed the 86400 s cooldown is UNVERIFIED from this lane and is
+  CF-587's first acceptance criterion.
+
+CF-587 (P2) is filed with three re-runnable criteria: reproduce the admission reading, name the
+mechanism per tick, and record a ruling on the lane's cadence while `CF-161`/`CF-452` are pending.
+No scheduler config, pin or cooldown was mutated by this pass — the row is the handoff, and that
+surface is not this lane's to write.
+
+### Not mutated and writes (this pass)
+
+- Not mutated: no tag, no Release, no workflow trigger, no version stamp, no changelog section, no
+  branch-protection or scanning setting, no scheduler config, no existing row's status.
+- Writes: board row `CF-587` plus its filing event `1243`; the PRD census status block re-anchor to
+  681 rows / 1243 events (342 complete, 21 in_progress, 5 blocked, 313 pending) because the pre-push
+  CF-563 gate requires it after a board append; the header re-bind and this section. All of it lands
+  in one carrier commit; the release-memory ledger record and its delivery follow the push.
+- No worker dispatched: `WAVE_BUDGET: 2` and the decision needs no code change.
