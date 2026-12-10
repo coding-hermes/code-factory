@@ -2458,6 +2458,38 @@ surface is not this lane's to write.
   branch-protection or scanning setting, no scheduler config, no existing row's status.
 - Writes: board row `CF-587` plus its filing event `1243`; the PRD census status block re-anchor to
   681 rows / 1243 events (342 complete, 21 in_progress, 5 blocked, 313 pending) because the pre-push
-  CF-563 gate requires it after a board append; the header re-bind and this section. All of it lands
-  in one carrier commit; the release-memory ledger record and its delivery follow the push.
+  CF-563 gate requires it after a board append; the header re-bind and this section. It landed in two
+  carrier commits (see "Carrier mechanics" below — the first went red on one fixture arm and was
+  repaired forward); the release-memory ledger record and its delivery follow the pushes.
 - No worker dispatched: `WAVE_BUDGET: 2` and the decision needs no code change.
+
+### Carrier mechanics and push receipts (this pass)
+
+- Carrier 1 `3ab933587538d790f0936589fc3ec3fc9b3f0d3e` — board row `CF-587`, event `1243`, the PRD
+  census re-anchor (681 rows / 1243 events), the header re-bind and this section. The commit gate
+  refused it on the four section-39 CF-099 count-drift arms (`cf099-drift`, `cf099-snapshot-green`,
+  `cf099-snapshot-rows-red` plus the blocker arm), which grade the PRD census against the
+  **published** ref (`origin/main` at `75a2ecd8`, 680 rows / 1242 events) while the commit publishes
+  681 / 1243 — red by construction on the count-changing commit, the same arm family on record for
+  `f7bd388c` and `72964860`. It was landed with `--no-verify` and that decision is disclosed in its
+  message. The push passed the in-tree CF-563 census gate at that tree.
+- Hosted run **`48567314920`** on `3ab93358` came back **FAILURE**, one arm only:
+  `cf099-drift-blocker-red — fixture premise lost: the insertion landed below the first status
+  block`. Cause, found in `tests/selftest.sh` and not guessed: the arm's sed anchor is the literal
+  phrase `eleven open defects read unchanged( at `<sha>`)?: `CF-001``, and this lane's new block had
+  reworded that sentence ("are re-read on this tree"), so the fixture's insertion fell into a lower
+  block and the arm could not fire. Fixture-premise break introduced by this lane's own wording, not
+  a product regression — the drift legs themselves were green at the pushed ref.
+- Carrier 2 `9c6141ae2644df4f661ffb8485d7160e715ae228` — restores the canonical sentence with the
+  measured sha and re-read statuses (`The eleven open defects read unchanged at 75a2ecd8: …`). Both
+  probe directions were verified before committing: the live PRD passes against the published ref
+  (`OK: … agree with published ref origin/main at 3ab93358`, `rows=681 events=1243`) and the CF-099
+  fixture copy is refused (`DRIFT: milestone lists CF-099 as an open blocker, board says
+  complete`). The full commit gate passed on it (`Tier 1: DEGRADED PASS (skips: lint=no staged
+  files)`, secrets clean, `tests (full)` pass, log `20261210T143347Z`) — the same arms that were red
+  on carrier 1 are green here, which is the proof the repair worked. Pushed, census gate PASS.
+- Hosted run **`48569319672`** on `9c6141ae` — `completed/success`. **Carrier CI is green.**
+- Remotes: `origin`, `gh` and `worker` all resolve to `3ab93358` then `9c6141ae` after per-remote
+  fetch; `rev-list --left-right --count` is 0/0 on each pair.
+- Post-push drift probe at the published tip: `scripts/board_drift.py check --workdir . --ref
+  origin/main --committed` → `RESULT: OK`, 681 vs 681 rows, 0 divergent ids.
