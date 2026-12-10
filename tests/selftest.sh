@@ -1020,6 +1020,28 @@ else
   say "  FAIL  CF-555 deferred rows leaked into board_read.workable()"; selftest_fail
 fi
 
+# CF-484: keep the interpreter remedy scoped to the python row, not the whole check.
+cf484_quick_start_check() { # $1=README or fixture
+  local quick
+  quick=$(awk '/^## Quick start/,/^## Provisioning/' "$1")
+  printf '%s\n' "$quick" | grep -Fq 'from FAIL to PASS; the check still exits non-zero on a control host' || return 1
+  printf '%s\n' "$quick" | grep -Fq 'explicit interpreter flips the python row' || return 1
+  ! printf '%s\n' "$quick" | grep -Eiq '(same|whole|entire) check.{0,80}(passes|succeeds|exits (0|zero))'
+}
+if cf484_quick_start_check "$HERE/README.md"; then
+  say "  PASS  CF-484 Quick start scopes the interpreter remedy to the python row"
+else
+  say "  FAIL  CF-484 Quick start overclaims or omits the control-host result"; selftest_fail
+fi
+tmpd=$(mktemp -d)
+awk '{print} /^## Quick start/ {print "# the same check with an explicit interpreter passes"}' "$HERE/README.md" > "$tmpd/README.md"
+if cf484_quick_start_check "$tmpd/README.md"; then
+  say "  FAIL  CF-484 red control accepted a whole-check-passes claim"; selftest_fail
+else
+  say "  PASS  CF-484 red control refuses a whole-check-passes claim"
+fi
+rm -rf "$tmpd"
+
 say "9. every prompt file the README relies on exists"
 # The README's lane section names prompts/<name>.md files and the loaders copy them into the
 # scheduler. A rename that misses one side leaves a lane loading a prompt that is not shipped.
