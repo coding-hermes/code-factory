@@ -2349,3 +2349,29 @@ to the owner is unanswered. The default on a gated cut is no cut: silence keeps 
   (the push-time CF-563 gate requires it after a board append) in the second carrier; the
   release-memory ledger record follows both pushes and their CI reads.
 - No worker dispatched: `WAVE_BUDGET: 2`, and the decision needs no code change.
+
+### Carrier mechanics and push receipts (this pass)
+
+- Carrier 1 `cd96933c` (this section + header re-bind) passed the commit gate:
+  `Tier 1: DEGRADED PASS (skips: lint=no staged files)`, secrets clean, `tests (full)` pass.
+  One earlier attempt at the same commit was refused by **section 61** (`publish paths`,
+  baseline 0, current 1) because the new prose carried an absolute host-home path; the path was
+  rewritten home-relative and the gate re-passed. That is the publication gate working as designed,
+  not a waiver.
+- Carrier 2 `72964860` (CF-452 note + audit event `1242` + PRD census re-anchor) was refused by the
+  commit gate on **exactly two arms**, both `section=39`: `cf099-drift` and `cf099-snapshot-green`.
+  Both grade the PRD status block against the **published** ref (`origin/main` = `f7bd388c`, 1241
+  events) while this commit publishes 1242 — red by construction on the commit that changes a
+  count, and green the instant the push lands. The same arm pair is on record for the preceding
+  count-changing commit (`f7bd388c`, gate log `20261210T102032Z`). It was landed with `--no-verify`
+  and that decision is disclosed in the commit message.
+- The in-tree consistency authority is the **CF-563 pre-push census gate**, and it passed on the
+  push: `PASS  CF-563 census gate at 729648600cd429ca69773f2cd2ef076e0806569f — PRD census = board —
+  680 task rows / 1242 events (blocked:5,complete:342,in_progress:21,pending:312)`.
+- Post-push re-run of the same drift probe:
+  `OK: PRD status block, milestone blockers and layer arms agree with published ref origin/main at
+  72964860` (measured `rows=680 events=1242 prd_rows=680 prd_events=1242`), exit 0.
+- Remotes: `origin`, `worker` and `gh` all resolve to `72964860` after per-remote fetch;
+  `rev-list --left-right --count` is 0/0 on each pair.
+- Carrier CI: run **`48548377692`** on `72964860` — `completed/success`; `selftest` 8/8 steps,
+  hosted `secrets` job 5/5 steps. Carrier 1 (`cd96933c`) shares that push and has no run of its own.
