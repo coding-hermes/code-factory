@@ -2228,6 +2228,8 @@ is unanswered. The default on a gated cut is no cut, so silence keeps it uncut.
 
 No tag, no Release object, no workflow trigger, no branch-protection or scanning setting, no version
 stamp, no changelog section, no board row status, no board event (board still 680 rows / 1240 events
-at census). Writes: this section and the header re-bind, in one carrier commit; the release-memory
-ledger record follows the carrier push and its CI read. No worker dispatched (`WAVE_BUDGET: 2`, and
-this lane's decision needs no code change).
+at census). Writes: this section and the header re-bind in carrier `c033312e`; a second carrier lands
+the `CF-452` board note (event `1241`) plus the PRD live-census re-anchor the push-time CF-563 gate
+requires after that append (1240 → 1241 events); the release-memory ledger record follows both pushes
+and their CI reads. No worker dispatched (`WAVE_BUDGET: 2`, and this lane's decision needs no code
+change).
