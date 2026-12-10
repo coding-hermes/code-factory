@@ -1,11 +1,13 @@
 # code-factory releng readiness — 2026-12-09
 
-Latest pass: tick `code-factory-releng-2026-12-10-01-16-43`, candidate
+Latest pass: tick `code-factory-releng-2026-12-10-02-40-28`, candidate
 `59e155c4498ad148094f855261c629ae292501f1` at measured tip
-`16a8cf75c804a543cc398e6cca0b3918e9927ec8` (section at the end of this file); no code path
-changed across `dcfac0ff..16a8cf75` — 3 commits, 2 paths: the board file and this artifact —
-and the NO-GO decision is carried unchanged. Measurement window closed `2026-12-10T01:23:05Z`.
-The pass before it, `code-factory-releng-2026-12-09-22-45-02`, measured tip `dcfac0ff` with
+`b35c050de628cb7c64b5a530270fac8fe9abd418` (section at the end of this file); no product path
+changed across `16a8cf75..b35c050d` — 1 commit, 1 path, this artifact — and the NO-GO decision is
+carried unchanged. Measurement window closed `2026-12-10T02:44:57Z`.
+The pass before it, `code-factory-releng-2026-12-10-01-16-43`, measured tip `16a8cf75` with the
+same candidate and the same NO-GO.
+The pass before that, `code-factory-releng-2026-12-09-22-45-02`, measured tip `dcfac0ff` with
 the same candidate and the same NO-GO.
 `code-factory-releng-2026-12-09-19-27-11` before that, measured tip `60e64e1d`, same candidate,
 same NO-GO.
@@ -1473,6 +1475,147 @@ informational only because no release contract exists to authorize it: **`v0.1.0
 - `gh api repos/coding-hermes/code-factory` → `private: false`, `visibility: public`,
   `archived: false`, `license.spdx_id: MIT`, `default_branch: main`, `pushed_at:
   2026-12-10T00:10:53Z`; `LICENSE` present in the tree.
+- `security_and_analysis`: secret scanning **enabled**, secret-scanning push protection **enabled**;
+  non-provider-pattern scanning, validity checks and Dependabot security updates **disabled**
+  (inherited, not mutated this pass).
+- `branches/main/protection` → HTTP 404 "Branch not protected"; `rulesets` → **0** — **CF-120 live**.
+- Secret-scanning alerts: 1 total, **0 open** (the single alert is `resolved`).
+
+### Known issues for any future cut
+
+CF-489 (no online node host can spawn an agent — P1), CF-585 (live document ledger red at the tip
+while CI is green), CF-161 (no release contract), CF-452 (no owner authorization), CF-120
+(unprotected `main`), CF-586 (tier-2 judge cap band reads FAIL on `band:pass` verdicts, P2).
+Any authorized cut's notes MUST carry a `## Known issues` section sourced from these rows.
+
+### Not mutated (this pass)
+
+No tag, no Release object, no workflow trigger, no board row status, no board event (the board still
+reads 680 rows / 1239 events), no version stamp, no changelog section, no branch-protection or
+secret-scanning setting. Writes: this section and the header re-bind, in one carrier commit; the
+release-memory ledger record is written after that carrier is pushed and its CI is read.
+
+### Commit gate (this pass)
+
+The carrier commit runs the repository's own Tier 1 guard, which is where the full suite executes on
+this tree; the guard's own result line and log are recorded in the delivery report for this tick, and
+the guard log is gitignored harness state described rather than cited as a repository path.
+
+## Pass `code-factory-releng-2026-12-10-02-40-28` (pass-01, fire 1)
+
+Decision: **NO CUT — NO-GO carried.** No tag, no Release object, no board row status change, no
+board event, no version stamp, no changelog, no repository setting. The product tree is unchanged
+since the previous pass, the authority gate is unchanged, and the release contract is still absent,
+so this pass re-measures the gates at the new tip and carries the decision.
+
+### Candidate and identity
+
+- Candidate (the RELEASE RECORD binding, unchanged): `59e155c4498ad148094f855261c629ae292501f1`.
+- Prior measured tip: `16a8cf75c804a543cc398e6cca0b3918e9927ec8`.
+- Measured tip this pass / checkout HEAD / `origin/main`:
+  `b35c050de628cb7c64b5a530270fac8fe9abd418` (`releng: 2026-12-10 tick 01-16-43 — NO CUT carried`).
+- Product identity: `git diff --name-only 16a8cf75 b35c050d -- . ':!.coding-hermes'
+  ':!docs/audits/code-factory-releng-2026-12-09.md'` → exit 0, **empty output, 0 product paths**.
+  The whole range `16a8cf75..b35c050d` is **1 commit and 1 path** (this artifact). No gate result
+  below is claimed as a fresh product measurement.
+- Fetch: `git fetch --no-tags origin main` exit 0; `git rev-list --left-right --count HEAD...origin/main`
+  = `0 0`.
+
+### Authority gate (re-read from the tip's own board)
+
+- CF-161 (`pending`, P3) — no release contract: no `VERSION`, no `CHANGELOG`, no version scheme in
+  specs, no in-tree publisher. Re-confirmed by `ls` of the repo root (AGENTS.md, LICENSE, README.md,
+  config, docs, examples, patches, prompts, scripts, skills, specs, tests — no version surface) and
+  by the workflow inventory below.
+- CF-452 (`pending`, P1) — release readiness NO-GO; still no owner statement naming a version and a
+  baseline SHA on the row or in the board event ledger.
+- CF-120 (`pending`, P3) — `main` unprotected on a public repository (posture finding).
+- First publication to a previously unused forge channel remains owner-gated, so this lane does not
+  tag. Silence is not consent.
+
+### Channel probes (fresh, exit statuses asserted)
+
+- `git ls-remote --tags origin` (`--tags` flag, no pattern): exit 0, **0 tags**.
+- `gh release list --repo coding-hermes/code-factory --limit 20 --json tagName --jq length`: exit 0,
+  **0** Release objects.
+- `ls .github/workflows` → `selftest.yml` only; its `on:` block is `push: branches: [main]`,
+  `pull_request`, `workflow_dispatch` — **no tag trigger, no publish job**. There is no in-tree
+  publisher to route a cut through even with authorization.
+- `VERSION`, `CHANGELOG*`, `Makefile`, `goreleaser*`, `Dockerfile`, `package.json`, `pyproject.toml`
+  all absent from the repo root (`ls` exit 1 per path).
+
+### CI at the exact SHA
+
+- Run `48449886394`, `head_sha` `b35c050de628cb7c64b5a530270fac8fe9abd418`, workflow `selftest`,
+  status completed, conclusion **success**, created `2026-12-10T01:37:12Z`.
+- Jobs read per job: the secrets-scanning job (id `148823085352`) success with **5 steps**; the
+  `selftest` job (id `148823085800`) success with **8 steps**. No skipped job, no zero-step job.
+- Prior tip `16a8cf75` ran `48437376626`, success (carried from the previous pass; not re-read here).
+
+### Local gates (this worktree, at `b35c050d`)
+
+- `python3 scripts/board_drift.py check --workdir . --ref origin/main` → **`RESULT: OK`, exit 0**:
+  680 vs 680 rows, 0 divergent ids, 1239 events with 1237 ids identical on both sides (2 rows
+  without an id — pre-existing ledger shape), byte parity on `events.jsonl`, HEAD ancestry exit 0.
+- `bash docs/audits/cf099-prd-drift-probe.sh` → **OK, exit 0**: `ref=origin/main@b35c050d rows=680
+  events=1239 prd_rows=680 prd_events=1239 sections=78 open_blockers=CF-001 CF-002 CF-004 CF-080
+  CF-110 CF-112 CF-132 CF-136 CF-137 CF-138 CF-139 reverse_table_uncovered=none`.
+- `python3 scripts/master_doc_check.py` → **`MASTER-DOC: FAIL`, exit status captured by redirection
+  = 1**: 63 modules, 54 VERIFIED, **4 errors**, 0 warnings, 13 facts. Same four as every 2026-12-09
+  and 01-16-43 pass: `08-scripts-check-scan-scope-py.md` `locator names no file: x.md:1`;
+  `37-specs-envelope-md.md` `locator names no file: internal/scheduler/dispatch_leg.go:742`;
+  `57-docs-prd-code-factory-md.md` `FACT-11 (line 75) does not match the ledger claim`; `00-INDEX.md`
+  claims `25-scripts-node-bus-worker-py.md` is VERIFIED while the gate computed RED. **CF-585 stays
+  live** and already owns the finding.
+- `gitleaks git --log-opts=--all --config .gitleaks.toml --redact --no-banner` → exit status
+  captured by redirection = **0**: **3189 commits, 141,367,623 bytes (141.37 MB)** scanned across
+  every ref this checkout carries, **no leaks found**. Grown by one commit / 9,589 bytes over the
+  previous pass, matching the one-commit tip advance.
+- `bash tests/selftest.sh` → **refused before execution** by the gateway lifecycle guard with the
+  identical signature the previous fires recorded: "the lifecycle guard could not scan this command
+  or referenced script: the scan budget was exhausted (remote reads at depth 1)". Identical refusals
+  across fires are an environmental ceiling, not a gate result: standalone local selftest stays
+  **UNVERIFIED** on this surface. The hosted `selftest` job at this exact SHA is executed evidence
+  for the same script, cited as CI above, not as a substitute for the local run. No guard was
+  routed around.
+
+### GitReins
+
+- Store verified present: `git ls-tree -r --name-only refs/gitreins/history` exit 0, **2966 paths**.
+- `git grep -l 'b35c050de628cb7c64b5a530270fac8fe9abd418' refs/gitreins/history --
+  '*/verdict.json'` → **exit 1, 0 matches**. Positive control on the same ref and pathspec
+  (`git grep -l '6541a1f1' …`) → exit 0 with **three** verdict paths, so the search shape is valid
+  and the tip genuinely carries no verdict: candidate GitReins status **UNVERIFIED** (not checked
+  at the unchanged candidate `59e155c4` this pass either; the 01-16-43 pass's 0-match result stands
+  only for the SHAs it searched).
+- Nearest graded ancestors: carried from the `01-16-43` pass — `85175c33` (distance 24) and
+  `6541a1f1` (distance 25), both `passed:false`, `pass_class: degraded`; **not re-derived** at this
+  tip. Carried context, not a candidate judgment.
+
+### Dogfood
+
+- No candidate-bound dogfood bundle: `b35c050d` appears nowhere under `.coding-hermes/` or
+  `docs/dogfood`. The newest bundle in the tree still binds neither this tip nor the candidate. Tip
+  coverage **UNVERIFIED**; CF-489 remains the open user-visible defect (no online node host can
+  spawn an agent).
+
+### Commit census (re-derived at THIS tip)
+
+Range `d948c168589802cb7c8ba191f4896ccbb2df3248..b35c050de628cb7c64b5a530270fac8fe9abd418` via
+`conventional-commit-census.py`: `non_merge_total=1993`, `sum_check=1993` — feat 54, fix 219,
+perf 7, docs 430, chore 221, test 30, style 10, ci 1 (recognized conventional 972), other
+conventional 934 (`board` 816, `handbook` 29, `releng` 25, `dogfood` 23, `sync` 8, `ops` 5,
+`specs` 3, `close` 3), non-conventional 87 (derived, so the buckets sum). Breaking subjects 0,
+`BREAKING CHANGE` footers 0 — a structural marker scan, not a compatibility proof. The range grew by
+**1 commit** over the `01-16-43` pass (1992 → 1993), matching the one-commit tip advance; the
+`releng` bucket moved 24 → 25 for the same reason. Bump proposal, informational only because no
+release contract exists to authorize it: **`v0.1.0`** (helper `bump_rule=minor`).
+
+### Posture (fresh)
+
+- `gh api repos/coding-hermes/code-factory` → `private: false`, `visibility: public`,
+  `archived: false`, `license.spdx_id: MIT`, `default_branch: main`, `pushed_at:
+  2026-12-10T01:37:09Z`; `LICENSE` present in the tree.
 - `security_and_analysis`: secret scanning **enabled**, secret-scanning push protection **enabled**;
   non-provider-pattern scanning, validity checks and Dependabot security updates **disabled**
   (inherited, not mutated this pass).
