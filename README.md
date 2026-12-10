@@ -26,7 +26,9 @@ scripts/bunker-server-install.sh --check
 #    check as ~/node-scripts/project-node.sh, the form the Status rows use)
 #    If python3 is outside >=3.11,<3.14, an explicit interpreter flips the python row
 #    from FAIL to PASS; the check still exits non-zero on a control host where binary,
-#    version, port, crier_url, crier_identity and repo checks fail. This is not a reader error.
+#    version, port, crier_url, crier_identity and repo checks fail, plus footprint and
+#    gateway_auth rows that move with the machine. This is not a reader error.
+#    Both arms, their exit codes and their FAIL rows: docs/audits/code-factory-CF-484-2026-12-10.md
 #    HERMES_PYTHON_BIN=python3.12 ./scripts/project-node.sh --check --project myproject
 ./scripts/project-node.sh --check --project myproject
 
