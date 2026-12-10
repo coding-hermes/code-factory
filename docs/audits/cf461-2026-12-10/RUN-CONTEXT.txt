@@ -1,0 +1,6 @@
+tip: 021580149e8417b6d749e3a9f441a4a7ea0c8e77
+date: 2026-12-10T22:22:32Z
+board source: origin/main working copy at 02158014 (parity 0/0)
+elision: absolute host-home paths were rewritten to the repo `~` convention
+post-run (selftest §61 publish-path gate); the instruments ran at the paths
+recorded in tip-verification.md before elision.
