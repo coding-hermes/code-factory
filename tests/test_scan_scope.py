@@ -24,21 +24,33 @@ is named, (h) a capitalised ``Gitleaks`` claim -> 1, (i) prose naming the flag
 with no command -> 1, (j) a code span that starts with another command -> 1,
 (k) the command span's own case is ignored -> 0, (l) a compliant span beside an
 unscoped one passes, (m) a config path alone is not a claim.
+
+CF-341 extends the same discipline to the scanner BINARY: ``SecretsScannerWarning``
+arm (a) proves a missing ``gitleaks`` is a WARN that names the expected install path
+rather than a silent clean row, arms (b) and (c) pin who can run it (on PATH ->
+silent; at the expected path but off PATH -> still a WARN, because the guard execs a
+bare ``gitleaks`` from PATH), and arm (d) materializes the pre-fix script out of git
+to show the old code printed no WARN at all — the RED control that keeps arm (a)
+able to fail.
 """
 
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_scan_scope  # noqa: E402
+import gitleaks_scope  # noqa: E402
 
 UNSCOPED = "| Secrets | `gitleaks detect -c .gitleaks.toml --redact` | clean |"
 SCOPED = '| Secrets | `gitleaks detect --log-opts="--all"` | clean |'
@@ -47,6 +59,144 @@ SCOPED_CAPS = "| Secrets | `GITLEAKS git --log-opts=origin/main` | clean |"
 PROSE = "The scan was reported clean, though gitleaks was not passed --log-opts here."
 OTHER_COMMAND = "`FAIL  audit-scope: docs/x.md:1 gitleaks claim names no --log-opts`"
 CONFIG_ONLY = "Config path: `.gitleaks.toml` (this line runs no scan)."
+
+
+HERE = Path(__file__).resolve().parents[1]
+# CF-341's RED control: the pre-fix ``scripts/gitleaks_scope.py``, which printed no
+# scanner row at all. A fixed commit — origin/main's tip when the arm was written —
+# so it is always an ancestor of the branch this arm grades, and CI checks out full
+# history (fetch-depth 0).
+PREFIX_REV = "9e3d76d3"
+
+
+class SecretsScannerWarning(unittest.TestCase):
+    """CF-341: a missing gitleaks is a WARN that names the expected path.
+
+    The scope gate can be green while the binary that consumes the scope is absent:
+    the commit guard then degrades to its built-in provider-pattern scanner and the
+    secrets row still reads clean. The fixture is a real git tree holding this repo's
+    ``.gitleaks.toml`` with a scrubbed ``PATH``/``HOME``, and it arms both directions.
+    """
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="gitleaks-warn-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.tree = self.root / "tree"
+        self.tree.mkdir()
+        self.config = self.tree / ".gitleaks.toml"
+        self.config.write_text(
+            (HERE / ".gitleaks.toml").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        self.git("init", "-q")
+        self.git("add", ".gitleaks.toml")
+        self.git("commit", "-q", "-m", "fixture")
+        # A PATH carrying git (the gate shells out to it) and provably no gitleaks.
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        git = shutil.which("git")
+        self.assertIsNotNone(git, "no git on PATH, so this fixture cannot be built")
+        os.symlink(str(git), self.bin / "git")
+        rc, out = self.invoke(gitleaks_scope, "--write")
+        self.assertEqual(rc, 0, f"fixture cannot reach a clean state: {out}")
+
+    def git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.tree),
+                "-c",
+                "user.name=selftest",
+                "-c",
+                "user.email=selftest@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                *args,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def invoke(self, module, action: str = "--check") -> tuple[int, str]:
+        """Run one module entry point with the fixture's scrubbed PATH/HOME.
+
+        Not ``run``: that name is ``unittest.TestCase.run``, and overriding it makes
+        the runner call this instead of the test method (setUp never runs).
+        """
+        buffer = io.StringIO()
+        env = {"PATH": str(self.bin), "HOME": str(self.home)}
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(buffer):
+            rc = module.main(
+                [action, "--repo", str(self.tree), "--config", str(self.config)]
+            )
+        return rc, buffer.getvalue()
+
+    def install(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        path.chmod(0o755)
+
+    def test_a_missing_binary_warns_and_names_the_expected_path(self):
+        rc, out = self.invoke(gitleaks_scope)
+        expected = self.home / "go" / "bin" / "gitleaks"
+        self.assertEqual(rc, 0, out)  # a WARN, not a failure: the commit is not blocked
+        self.assertIn("WARN  gitleaks-scope: gitleaks is not on PATH", out)
+        self.assertIn(
+            f"the guard's hint names the expected install path {expected}", out
+        )
+        self.assertIn("grades the allowlist scope only", out)
+        self.assertIn("no entropy filter", out)  # the blind spot, not just "absent"
+        self.assertIn("RESULT: OK", out)  # the route it qualifies is still green
+
+    def test_b_binary_at_the_expected_path_but_off_path_still_warns(self):
+        # The guard execs a bare `gitleaks` from PATH, so an install at
+        # ~/go/bin/gitleaks that is not exported does NOT prevent the fallback.
+        self.install(self.home / "go" / "bin" / "gitleaks")
+        rc, out = self.invoke(gitleaks_scope)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("WARN  gitleaks-scope: gitleaks is not on PATH", out)
+
+    def test_c_binary_on_path_is_silent(self):
+        self.install(self.bin / "gitleaks")
+        rc, out = self.invoke(gitleaks_scope)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("WARN", out)
+
+    def test_d_pre_fix_source_reads_clean_with_no_warn(self):
+        proc = subprocess.run(
+            ["git", "-C", str(HERE), "show", f"{PREFIX_REV}:scripts/gitleaks_scope.py"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"cannot materialize the pre-fix source: {proc.stderr.strip()}",
+        )
+        prefix_path = self.root / "gitleaks_scope_prefix.py"
+        prefix_path.write_text(proc.stdout, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location(
+            "gitleaks_scope_prefix", prefix_path
+        )
+        self.assertIsNotNone(spec, "cannot build a spec for the pre-fix module")
+        self.assertIsNotNone(
+            spec.loader, "cannot build a loader for the pre-fix module"
+        )
+        prefix = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prefix)
+        old_rc, old_out = self.invoke(prefix)
+        self.assertEqual(old_rc, 0, old_out)
+        self.assertIn("RESULT: OK", old_out)
+        self.assertNotIn("WARN", old_out)  # RED control: the old code is silent
+        new_rc, new_out = self.invoke(gitleaks_scope)
+        self.assertEqual(new_rc, 0, new_out)
+        self.assertIn("WARN  gitleaks-scope:", new_out)
 
 
 class ScanScopeSurface(unittest.TestCase):

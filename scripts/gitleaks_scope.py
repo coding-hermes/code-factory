@@ -33,6 +33,17 @@ by git before it is ever excluded, so the exclusion cannot hide a key that could
 land in a commit; a canary in a TRACKED file is still reported (tests/selftest.sh
 section 34 drives both directions, on a root this script has never seen).
 
+A missing scanner is a WARN, never a silent green (CF-341). This gate answers a
+question about the SCOPE, so it goes green even when the binary that consumes the
+scope is absent — and the pre-commit guard (``gitreins guard``) then falls back to
+its built-in provider-pattern scanner, which skips documentation and test files,
+reads no entropy filter and no rule corpus, and ignores anything over 1 MB. The
+guard execs a bare ``gitleaks`` from PATH and its hint names the expected install
+path ``$HOME/go/bin/gitleaks``; when PATH carries no gitleaks, every
+``--write``/``--check`` run prints a WARN naming that path and the fallback's blind
+spot. Exit statuses are unchanged: a scope can be in sync while the scanner is not
+installed, and that state must be visible without blocking a commit.
+
 Usage:
   python3 scripts/gitleaks_scope.py --write [--repo <root>] [--config <file>]
   python3 scripts/gitleaks_scope.py --check [--repo <root>] [--config <file>]
@@ -47,10 +58,18 @@ import argparse
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# The pre-commit guard's own expectation: the external GitReins secrets step
+# resolves ``$HOME/go/bin/gitleaks`` and falls back to its built-in
+# provider-pattern scanner when that file is missing (engine/guard_manager.py
+# :2697, the FileNotFoundError branch). A green scope row must never stand in for
+# a scan nobody ran, so the same path is named here when the scanner is absent.
+GITLEAKS = "gitleaks"
 
 BEGIN = "# BEGIN gitleaks-scope (generated)"
 END = "# END gitleaks-scope (generated)"
@@ -66,6 +85,51 @@ _ENTRY = re.compile(r"'''(.+)''',")
 
 class ScopeError(Exception):
     """The tree or the config cannot be used for scope derivation."""
+
+
+def expected_gitleaks_path(home: str | os.PathLike[str] | None = None) -> Path:
+    """The path the commit guard looks for: ``<home>/go/bin/gitleaks``."""
+    base = Path(home) if home is not None else Path(os.path.expanduser("~"))
+    return base / "go" / "bin" / GITLEAKS
+
+
+def gitleaks_binary() -> Path | None:
+    """The scanner the commit guard would exec, or ``None`` when PATH lacks it.
+
+    PATH only, because that is what the guard does: it spawns a bare ``gitleaks``
+    and falls back when that exec raises ``FileNotFoundError``, after which its hint
+    names ``<home>/go/bin/gitleaks`` — where a ``go install`` puts the binary, not a
+    resolution rule of its own (gitreins ``engine/guard_manager.py:2586-2603``,
+    ``:2693-2712``).
+    """
+    on_path = shutil.which(GITLEAKS)
+    return Path(on_path) if on_path else None
+
+
+def scanner_warning(home: str | os.PathLike[str] | None = None) -> str | None:
+    """The WARN row for a scanner this host cannot run, or ``None`` when it can.
+
+    ``--check`` and ``--write`` answer a question about the SCOPE, so they can go
+    green while the binary that consumes the scope is absent and the commit guard
+    has degraded to its built-in provider-pattern scanner. That degradation is
+    never silent here (CF-341): the WARN names the expected install path and the
+    fallback's blind spot. It cannot prove which scanner the guard actually ran —
+    a hook with a different PATH can still fall back — so it states what it sampled.
+    """
+    if gitleaks_binary() is not None:
+        return None
+    expected = expected_gitleaks_path(home)
+    return (
+        "  WARN  gitleaks-scope: gitleaks is not on PATH, so the commit guard's"
+        " tier-1 secrets scan cannot run and falls back to its built-in scanner"
+        f" (the guard's hint names the expected install path {expected}). This row"
+        " grades the allowlist scope only. The fallback matches a fixed"
+        " provider-pattern table: no entropy filter, no rule corpus, no .md or test"
+        " files, nothing over 1 MB, and nothing split across a line or encoded."
+        " Install gitleaks on PATH (e.g. 'go install"
+        " github.com/gitleaks/gitleaks/v8@latest' with $HOME/go/bin on PATH) for"
+        " full secret coverage."
+    )
 
 
 def _git(root: Path, *args: str, stdin: bytes | None = None) -> bytes:
@@ -427,6 +491,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         text = config.read_text(encoding="utf-8")
         roots = entries(uncovered(derive_paths(root), static_entries(text)))
+        # CF-341: a missing scanner is a WARN on every run, before the verdict, so
+        # neither --write nor --check can read as a clean secrets row.
+        warning = scanner_warning()
+        if warning:
+            print(warning)
         if args.write:
             changed = write_config(config, roots)
             state = "rewritten" if changed else "already in sync"
