@@ -86,6 +86,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import shlex
 import signal
@@ -112,6 +113,19 @@ DEFAULT_HARNESS_WALL = 1800
 # CF-253: silent upstreams lasted 1289–2140s; fail before the 1800s wall.
 DEFAULT_STALL_S = 300
 SEEN_LIMIT = 200
+# The poll loop's idle wait. `--interval` is the floor and the first gap; every consecutive poll
+# that found no dispatch doubles the ceiling up to `--backoff-max`, and the delay is jittered
+# (equal jitter: it lands in [ceiling/2, ceiling]) so N nodes sharing one bus stop polling in
+# lockstep. A fixed interval makes every node retry at the same instant — the herd the backoff
+# exists to prevent — and hides a bus that is being hammered by its own clients (CF-359).
+BACKOFF_FACTOR = 2
+BACKOFF_JITTER = 0.5
+BACKOFF_MAX_DEFAULT = 300
+# The outcome of the LAST poll, for the loop's backoff only. `once()` returns the exit code the CLI
+# promises, and a poll that found nothing (`0`) and a poll that ran and delivered work (`0`) exit
+# the same, so "did this poll do anything" cannot be read off the status: once() records it here
+# and main() reads it to decide whether the next wait stays at `--interval` or backs off (CF-359).
+POLL_OUTCOME = {"messages": 0, "worked": False}
 # `reply_b64` lands in a scheduler tick row, not in a log file: bound it there rather than shipping
 # an unbounded harness transcript through the bus.
 REPLY_MAX_CHARS = 4000
@@ -423,19 +437,45 @@ def load_seed(path):
 # --------------------------------------------------------------------------------------------
 
 
-def transcript(method, path, timestamp, body_digest):
+def transcript(method, path, timestamp, body_digest, audience=""):
+    """The ONE canonical string the bus verifies, in crier's own line order.
+
+    Three forms, and crier picks by what the request carries (internal/registry/agentsig.go,
+    `agentSigPayload` + `verifyAgentSignatureForKey`):
+
+      "<METHOD>\\n<path>\\n<ts>"                                  no body binding
+      "...\\nsha256:<digest>"                                     X-Agent-Body-SHA256 present
+      "...\\nsha256:<digest>\\naudience:<value>"                  headers above + X-Crier-Audience
+
+    The audience line exists ONLY on the body-bound form: crier appends it inside the
+    `len(vals) > 0` branch, so a 3-line signature never carries one however many headers arrive.
+    A protected service recipient REQUIRES the body-bound form and compares the audience header
+    against `CR_SERVICE_DELIVERY_AUDIENCE` before it verifies, so a signature without the fifth
+    line is a 401 at the audience rung (CF-359).
+    """
+    payload = f"{method}\n{path}\n{timestamp}"
     if not body_digest:
-        return f"{method}\n{path}\n{timestamp}".encode()
-    return f"{method}\n{path}\n{timestamp}\nsha256:{body_digest}".encode()
+        return payload.encode()
+    payload += f"\nsha256:{body_digest}"
+    if audience:
+        payload += f"\naudience:{audience}"
+    return payload.encode()
 
 
 class Signer:
-    """Holds the seed in memory and mints headers. It never prints or serialises the seed."""
+    """Holds the seed in memory and mints headers. It never prints or serialises the seed.
 
-    def __init__(self, agent, seed, bearer=None):
+    `audience` is the node's X-Crier-Audience (empty for an ordinary recipient). It lives on the
+    signer because it is node config, not a per-request choice: crier verifies whatever audience a
+    body-bound request carries, and the header plus the fifth transcript line are produced here so
+    the two can never drift apart (CF-359).
+    """
+
+    def __init__(self, agent, seed, bearer=None, audience=""):
         self.agent = agent
         self._seed = seed
         self._bearer = bearer
+        self.audience = str(audience or "").strip()
         self.public_key_hex = ed25519_public_key(seed).hex()
 
     def headers(self, method, path, body=None, bind_body=True):
@@ -445,8 +485,13 @@ class Signer:
         if body is not None and bind_body:
             digest = hashlib.sha256(body).hexdigest()
             headers["X-Agent-Body-SHA256"] = digest
+        # An audience crier would NOT sign is an audience this worker must not claim: both travel
+        # inside the body-bound branch or neither does (internal/registry/agentsig.go).
+        audience = self.audience if digest else ""
+        if audience:
+            headers["X-Crier-Audience"] = audience
         signature = ed25519_sign(
-            transcript(method, path, timestamp, digest), self._seed
+            transcript(method, path, timestamp, digest, audience), self._seed
         )
         headers["X-Agent-Sig"] = signature.hex()
         if self._bearer:
@@ -502,6 +547,7 @@ class Identity:
             home, ".node", "auth", "crier.token"
         )
         self.seen_path = os.path.join(home, ".node", "bus-seen.json")
+        self.delivered_path = os.path.join(home, ".node", "bus-delivered.json")
         self.node_doc = self._read(self.node_path, required=False)
         self.bus_doc = self._read(self.bus_path, required=False)
         self.agent = (
@@ -520,6 +566,16 @@ class Identity:
             or ""
         )
         self.url = self.url.rstrip("/")
+        # The reply ladder's audience rung: crier compares X-Crier-Audience against its configured
+        # CR_SERVICE_DELIVERY_AUDIENCE, and the value is also the fifth signed transcript line, so
+        # it is node config, not a constant — and it is EMPTY for an ordinary recipient, whose
+        # delivery carries no audience header at all (CF-359).
+        self.audience = str(
+            getattr(args, "audience", "")
+            or self.bus_doc.get("audience")
+            or (self.node_doc.get("bus") or {}).get("audience")
+            or ""
+        ).strip()
         repo = self.node_doc.get("repo") or {}
         self.repo_path = args.workdir or repo.get("path") or ""
         harness = self.node_doc.get("harness") or {}
@@ -774,6 +830,16 @@ def check(ident, args):
             f"(the other identity file is absent)",
         )
 
+    # The reply ladder's audience rung. crier requires X-Crier-Audience (and the fifth signed
+    # transcript line) only when the recipient is a protected service identity; with no audience
+    # configured this is the ordinary-recipient posture, which is a fact worth printing but not a
+    # failure (CF-359).
+    if ident.audience:
+        ok(
+            "audience",
+            f"{ident.audience} — X-Crier-Audience and the 5-line signature on every result POST",
+        )
+
     # signing key — presence, mode, and that it is a PKCS#8 ed25519 key
     seed = None
     if not os.path.exists(ident.key_path):
@@ -1000,6 +1066,25 @@ def save_seen(path, doc):
         handle.write("\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
+
+
+def load_delivered(path):
+    """The accepted-delivery ledger: one entry per result the bus has ACCEPTED.
+
+    Read with the seen-cache reader (a corrupt ledger reads as empty, and the relay's
+    idempotency key still makes an unnecessary repost harmless inside its dedupe window).
+    """
+    return load_seen(path)
+
+
+def save_delivered(path, doc):
+    """Write the accepted-delivery ledger with the seen-cache writer (atomic, mode 600, bounded)."""
+    save_seen(path, doc)
+
+
+def delivered_path_for(seen_path):
+    """Where the ledger lives when an Identity did not hand one over (same directory as `seen`)."""
+    return os.path.join(os.path.dirname(seen_path or ""), "bus-delivered.json")
 
 
 def dispatch_key(doc):
@@ -1907,11 +1992,13 @@ def deliver(signer, ident, target, result, args, in_reply_to="", idempotency_key
             accepted = (json.loads(answer) or {}).get("id", "?")
         except Exception:  # noqa: BLE001 - the status is the measurement
             accepted = "?"
+        audience = getattr(signer, "audience", "") or getattr(ident, "audience", "")
         ok(
             "reply",
             f"POST {path} -> {status:03d} (message {accepted}, corr_id "
             f"{envelope.get('corr_id') or '?'} preserved, status "
-            f"{envelope.get('status') or '?'}, key {key})",
+            f"{envelope.get('status') or '?'}, key {key}"
+            f"{f', audience {audience}' if audience else ''})",
         )
         return True
     bad(
@@ -1946,6 +2033,7 @@ def once(ident, args):
         f"node-bus-worker --{'dry-run' if args.dry_run else 'once'} — agent={ident.agent or '?'} "
         f"bus={ident.url or '?'} project={ident.project or '?'}"
     )
+    POLL_OUTCOME.update(messages=0, worked=False)
 
     # refusals, in the order that names the real cause first — none of them touch the network
     if ident.error:
@@ -2000,7 +2088,13 @@ def once(ident, args):
         return 1
     ok("bus_health", f"{ident.url}/health -> 200")
 
-    signer = Signer(ident.agent, seed, token)
+    signer = Signer(ident.agent, seed, token, ident.audience)
+    if ident.audience:
+        ok(
+            "audience",
+            f"{ident.audience} — X-Crier-Audience and the 5-line signature on every body-bound "
+            f"request (a protected service recipient requires both)",
+        )
     lease = 5 if args.dry_run else args.lease_seconds
     path = f"/agents/{ident.agent}/inbox"
     query = f"?limit={args.limit}&lease_seconds={lease}"
@@ -2031,6 +2125,7 @@ def once(ident, args):
         return 1
     messages = envelope.get("messages") or []
     lease_id = envelope.get("lease_id") or ""
+    POLL_OUTCOME["messages"] = len(messages)
     ok(
         "inbox",
         f"GET {path} -> 200, {len(messages)} message(s), lease {lease_id or '(none)'}, "
@@ -2099,10 +2194,33 @@ def once(ident, args):
     # Delivered FIRST, acked second, and each message is judged on ITS OWN delivery: one failed
     # result must not leave an unrelated message unacked, and one accepted result must not ack a
     # message whose delivery never landed.
+    #
+    # The accepted-delivery ledger is what makes a REDELIVERY a no-op at the queue. The relay's
+    # `idempotency_key` already answers a repeat with the FIRST accept inside its dedupe window,
+    # but a repeat is still a second POST: outside the window, or against a recipient whose store
+    # does not dedupe, it is a second queue entry (measured queue_depth 1 -> 2 per dispatch when
+    # the ack was lost). Recording the accepted result here — after the bus accepted it, before the
+    # ack — means the next poll of the SAME dispatch posts nothing while still acking the message,
+    # so the loop settles instead of growing the queue (CF-359).
     delivered_ok = True
     ackable = []
+    ledger_path = getattr(ident, "delivered_path", "") or delivered_path_for(
+        ident.seen_path
+    )
+    delivered_ledger = load_delivered(ledger_path)
     for dispatch, result, message_id in results:
         target = dispatch.get("reply_to") or args.reply_to
+        key = delivery_key(dispatch, result)
+        previous = delivered_ledger.get(key) or {}
+        if previous:
+            ok(
+                "reply",
+                f"{key} was accepted by the bus at {previous.get('at', '?')} — not posted again; "
+                f"the message is acked below, so a redelivery adds no second queue entry",
+            )
+            if message_id:
+                ackable.append(message_id)
+            continue
         delivered = deliver(
             signer,
             ident,
@@ -2110,10 +2228,24 @@ def once(ident, args):
             result,
             args,
             in_reply_to=message_id,
-            idempotency_key=delivery_key(dispatch, result),
+            idempotency_key=key,
         )
         delivered_ok = delivered and delivered_ok
-        if delivered and message_id:
+        if not delivered:
+            continue
+        delivered_ledger[key] = {
+            "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        }
+        try:
+            save_delivered(ledger_path, delivered_ledger)
+        except OSError as exc:
+            # The result is already at the bus; losing the ledger costs one redundant POST inside
+            # the relay's dedupe window, so it is a warning and not a refusal to ack.
+            warn(
+                "reply",
+                f"could not record the delivery ledger at {ledger_path} ({exc})",
+            )
+        if message_id:
             ackable.append(message_id)
 
     # acking is the last step on purpose: a crash between execution and delivery causes
@@ -2136,12 +2268,29 @@ def once(ident, args):
                 f"a message with no id cannot be acked (result for {message_id!r})",
             )
 
+    POLL_OUTCOME["worked"] = bool(results)
     say("")
     if all_ok and delivered_ok and acked_ok:
         say("BUS WORKER: OK")
         return 0
     say("BUS WORKER: FAIL")
     return 1
+
+
+def poll_delay(base, idle_polls, cap=BACKOFF_MAX_DEFAULT, rng=None):
+    """The wait before the next poll: capped exponential backoff with equal jitter.
+
+    `idle_polls` counts the consecutive polls that found nothing, so a lane that is doing work
+    keeps its `base` cadence and only a node with no work widens its interval. The jitter is not
+    decoration: a deterministic interval puts every node on a bus on the same schedule, which is
+    the herd the backoff exists to break up (CF-359).
+    """
+    base = max(1.0, float(base))
+    cap = max(base, float(cap or BACKOFF_MAX_DEFAULT))
+    ceiling = min(cap, base * (BACKOFF_FACTOR ** max(0, int(idle_polls))))
+    low = ceiling * (1.0 - BACKOFF_JITTER)
+    draw = rng or random.uniform
+    return max(low, min(ceiling, float(draw(low, ceiling))))
 
 
 def main(argv):
@@ -2225,6 +2374,24 @@ def main(argv):
         "--interval", type=int, default=15, help="seconds between polls in --loop"
     )
     parser.add_argument(
+        "--backoff-max",
+        type=int,
+        default=BACKOFF_MAX_DEFAULT,
+        help=(
+            "ceiling for the idle backoff between polls in --loop (default "
+            f"{BACKOFF_MAX_DEFAULT}); --interval is the floor"
+        ),
+    )
+    parser.add_argument(
+        "--audience",
+        default="",
+        help=(
+            "X-Crier-Audience for a protected service recipient (default: crier.json "
+            "'audience', then node.json bus.audience); empty means no audience header, which "
+            "is the ordinary-recipient posture"
+        ),
+    )
+    parser.add_argument(
         "--harness-wall",
         type=int,
         default=DEFAULT_HARNESS_WALL,
@@ -2280,11 +2447,21 @@ def main(argv):
         return once(ident, args)
 
     worst = 0
+    idle_polls = 0
     for index in range(args.loop):
         if index:
-            time.sleep(args.interval)
+            delay = poll_delay(args.interval, idle_polls, cap=args.backoff_max)
+            say(
+                f"  ..    wait {delay:.1f}s before poll {index + 1}/{args.loop} "
+                f"(base {args.interval}s, idle {idle_polls}, cap {args.backoff_max}s, "
+                f"jitter {int(BACKOFF_JITTER * 100)}%)"
+            )
+            time.sleep(delay)
         say(f"--- poll {index + 1}/{args.loop} ---")
         worst = max(worst, once(ident, args))
+        # Only a poll that found nothing widens the interval: a node that just executed work is on
+        # a queue that has work for it, and backing off there would delay the next dispatch.
+        idle_polls = 0 if POLL_OUTCOME["worked"] else idle_polls + 1
         if not os.path.exists(ident.key_path) or ident.error:
             break
     return worst

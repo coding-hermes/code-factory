@@ -9524,6 +9524,43 @@ else
 fi
 rm -rf "$cf211"
 
+# CF-359: the reply ladder is FOUR rungs at crier's door — sender, idempotency_key,
+# X-Crier-Audience, and the signature over the FIVE-line transcript — and the shipped transcript()
+# could only produce the four-line form, so a node with a configured audience could not sign what
+# crier verifies. The same fixture also holds the two neighbouring rungs of the ladder that were
+# still soft: a redelivery after an ack loss must not add a SECOND queue entry (crier's 24h
+# idempotency window answers a repeat with the first accept, so the discriminating relay here does
+# NOT dedupe — only then can a second entry be seen), and idle polls must back off with jitter
+# instead of a fixed cadence that makes every node on a host wake together. Signatures are checked
+# with OpenSSL, not with the worker's own signer, and the sleeps are the ones the real loop asks
+# time.sleep for. No network, no credential, no live node.
+cf359=$(mktemp -d)
+if PYTHONDONTWRITEBYTECODE=1 python3 -B "$HERE/tests/test_bus_reply_ladder.py" >"$cf359/out" 2>&1; then
+  say "  PASS  transcript() produces crier's five-line audience form and the signer sends the audience header only where crier signs it (OpenSSL-verified); a redelivery after an ack loss adds no second queue entry and still acks; idle polls back off with jitter, reset after a working poll and honour --backoff-max"
+else
+  say "  FAIL  the reply ladder / redelivery / backoff contract (tests/test_bus_reply_ladder.py)"
+  selftest_fail
+  sed 's/^/    | /' "$cf359/out"
+fi
+# ARM (red control): the SAME fixture against the revision this row was raised on. It must show no
+# audience form at all, a SECOND queue entry on redelivery, and a fixed 2s interval — pointed at
+# the fixed worker every one of those assertions fails, so the control discriminates.
+if git -C "$HERE" show 2ce79472:scripts/node-bus-worker.py > "$cf359/node-bus-worker.py" 2>/dev/null; then
+  if CF_BUS_WORKER_SOURCE="$cf359/node-bus-worker.py" CF_BUS_REPLY_LADDER_PREFIX_CONTROL=1 \
+       PYTHONDONTWRITEBYTECODE=1 python3 -B "$HERE/tests/test_bus_reply_ladder.py" \
+       >"$cf359/prefix" 2>&1; then
+    say "  PASS  pre-fix 2ce79472 cannot sign the audience form, queues a second entry on redelivery and sleeps a fixed interval (fixture detects CF-359)"
+  else
+    say "  FAIL  pre-fix control did not reproduce the reply-ladder defect"
+    selftest_fail
+    sed 's/^/    | /' "$cf359/prefix"
+  fi
+else
+  say "  FAIL  pre-fix source unavailable (git show 2ce79472:scripts/node-bus-worker.py)"
+  selftest_fail
+fi
+rm -rf "$cf359"
+
 # CF-521 red control: the decisive attribution arm must reject the builder that promoted CF_MODEL
 # into served_model. A passing control means the old misattribution has returned.
 cf521=$(mktemp -d)
