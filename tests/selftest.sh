@@ -4851,6 +4851,43 @@ if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -Fq '  FAIL  scheduler-db — 
 else
   say "  FAIL  absent scheduler DB did not fail closed (exit $rc)"; selftest_fail
 fi
+# CF-297: the verdict is a claim, so an unproven measurement must never print PASS,
+# and --gate must refuse it. Two shapes: a run that measured nothing at all, and a
+# measurement whose comparison refs were never refreshed (fetch failed, lag 0).
+out=$(python3 -B "$FRESH" --workdir "$tmpd/notgit" --no-fetch 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -Fq 'FRESHNESS: UNVERIFIED (0 of 1 workdirs measured' \
+  && ! printf '%s\n' "$out" | grep -Fq 'FRESHNESS: PASS'; then
+  say "  PASS  CF-297: a run that measured nothing prints UNVERIFIED, never PASS (exit $rc)"
+else
+  say "  FAIL  CF-297: a zero-measurement run still claimed a verdict (exit $rc)"; selftest_fail
+fi
+out=$(python3 -B "$FRESH" --workdir "$tmpd/notgit" --no-fetch --gate 2>&1); rc=$?
+if [ "$rc" -eq 1 ]; then
+  say "  PASS  CF-297: the same zero-measurement run refuses --gate, exit $rc"
+else
+  say "  FAIL  CF-297: --gate exited $rc on a run that measured nothing"; selftest_fail
+fi
+git clone -q "$tmpd/origin.git" "$tmpd/unrefreshed" 2>/dev/null
+git -C "$tmpd/unrefreshed" remote set-url origin "$tmpd/gone-remote.git"
+out=$(python3 -B "$FRESH" --workdir "$tmpd/unrefreshed" --gate --jobs 1 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -Fq 'FRESHNESS: UNVERIFIED' \
+  && ! printf '%s\n' "$out" | grep -Fq 'FRESHNESS: PASS'; then
+  say "  PASS  CF-297: --gate refuses a fetch failure even at lag 0 (verdict not PASS, exit $rc)"
+else
+  say "  FAIL  CF-297: a fetch failure under --gate exited $rc"; selftest_fail
+fi
+out=$(python3 -B "$FRESH" --workdir "$tmpd/unrefreshed" --jobs 1 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -Fq 'fetch failed:'; then
+  say "  PASS  CF-297: without --gate it still names the fetch failure instead of inventing freshness (exit $rc)"
+else
+  say "  FAIL  CF-297: the unrefreshed measurement did not surface its reason (exit $rc)"; selftest_fail
+fi
+out=$(python3 -B "$FRESH" --workdir "$tmpd/notgit" --workdir "$tmpd/afile" --no-fetch 2>&1)
+if printf '%s\n' "$out" | grep -Fq 'unmeasurable (2): '; then
+  say "  PASS  CF-297: every unmeasurable workdir is listed with its skip reason"
+else
+  say "  FAIL  CF-297: the unmeasurable workdirs were not named"; selftest_fail
+fi
 rm -rf "$tmpd"
 if [ -n "${_fresh_ceiling_saved}" ]; then
   export GIT_CEILING_DIRECTORIES="$_fresh_ceiling_saved"
