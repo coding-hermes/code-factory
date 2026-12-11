@@ -750,6 +750,30 @@ The following citations describe legacy source coverage, not target qualificatio
 | identity-file union (CF-289) | `bash tests/selftest.sh` §47 — the `CF-289-node-json-union` arms; preconditions `bash -n scripts/project-node.sh`, `python3 -m py_compile scripts/node_identity.py` | `PASS CF-289-node-json-union — identity-then-apply leaves agent/namespace/duckbrain/provisioned_by AND the ladder's keys (mode 600, exit 0)` plus the red control `PASS pre-fix 23114f4 exits 0 while deleting agent/namespace/duckbrain/provisioned_by — this arm discriminates` | 2026-11-09 | **PASS** (offline fixture only — the identity step and the ladder both run on a fixture home; no live node run) |
 | certification ladder | `scripts/verify-node.sh --agent <id> --server <host>` on a live node | per-leg observation | not run | **UNVERIFIED** (needs a live node; legs documented in §11) |
 
+**The real-host obligation (CF-348).** A provisioning module is accepted on a real host, never on a
+fixture. Every row above that is marked `fixture only` certifies a MECHANISM — the real scripts
+driven against a throwaway `HOME` and a stub transport — and a mechanism that has never met a host
+is a claim, not a grant. The named acceptance run is this pair, in this order, against a node this
+tree created:
+
+```bash
+bash scripts/node-create.sh --project <p> --repo <clone-url> --deploy-key <key-file>
+bash scripts/verify-node.sh --agent <agent-id> --server <bunker-host>    # → VERIFY: PASS
+```
+
+The first command clones under the read-only per-repo key (mode 600, never in argv, injected by
+`scripts/deploy_key.py`) and writes the node manifest; the second re-measures what that manifest
+claims, leg by leg, as listed in §11. The acceptance evidence for any provisioning row is the second
+command's `VERIFY: PASS` line with the node named, plus the first command's exit 0, quoted in the
+row's `evidence` field. A fixture run may be quoted there only as `fixture only`, which is not
+`PASS` — a passing repository self-test is not proof that a requirement is accepted
+(`docs/ACCEPTANCE-PLAN.md`). On the day this paragraph was written the pair had not been run: the
+F2 row and the certification-ladder row above read `UNVERIFIED`, and `tests/harness-node-e2e.sh`
+states in its header that its live-node slice is unverified too. A row whose live leg still reads
+`UNVERIFIED` cannot be closed as accepted; the honest close is the board's deferred record
+(`deferred: true` with a `defer_review_by` date, read by `scripts/board_read.py`), never a PASS line
+on fixture evidence.
+
 **Cold-bootstrap specification proof (P5G-04).** Run from the repository root;
 the first command prints `0` (and grep exits 1 for no match), the second prints the
 CT-22 and A5 actor/registration rows, the third prints the IV register fixture and

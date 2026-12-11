@@ -12,7 +12,7 @@ and `ruff` is not found) was not re-measured on 2026-11-06 and stands as that da
 Both legs are host-environment, not suite regressions, and they are the reason some commits needed
 `core.hooksPath=/dev/null` (CF-285). Read the `PASS` figures below as measured on a configured host.
 
-**Current state (historical board snapshot at tip `2f07051`; the current tree's section/arm census is re-measured by the command below):** `tests/selftest.sh` carries 78 numbered sections plus five lettered sub-arms, §4b, §7b, §31b, §32a and §50b — the current tree carries 83 arms. **That sentence is the plan's single arm-census claim** (CF-462): `bash docs/audits/cf198-section-mapping.sh` grades the phrase `current tree carries N arms` and `bash docs/audits/cf099-prd-drift-probe.sh` grades the `N numbered sections` phrase on this line, so both instruments now read one number; the paragraph under *The other direction: test sections with no PRD requirement* derives the same count and no longer restates it. `bash docs/audits/cf198-section-mapping.sh` prints the current derived counts and must end with `RESULT: OK`; `tests/selftest.sh` §39 fails with a named plan-side row when a mapping row is missing. The board figures on this line remain pinned to `2f07051` and were measured there: 350 task rows and 489 events (80 complete, 13 in_progress, 256 pending, 1 blocked), and `bash scripts/boardctl validate` printed `RESULT: OK (7 warning(s))` at that tip. Re-measure rather than treating them as current; every number on this line was measured on a named tree, and the earlier snapshots kept in the paragraphs below still reproduce at the tips they name.
+**Current state (historical board snapshot at tip `2f07051`; the current tree's section/arm census is re-measured by the command below):** `tests/selftest.sh` carries 79 numbered sections plus five lettered sub-arms, §4b, §7b, §31b, §32a and §50b — the current tree carries 84 arms. **That sentence is the plan's single arm-census claim** (CF-462): `bash docs/audits/cf198-section-mapping.sh` grades the phrase `current tree carries N arms` and `bash docs/audits/cf099-prd-drift-probe.sh` grades the `N numbered sections` phrase on this line, so both instruments now read one number; the paragraph under *The other direction: test sections with no PRD requirement* derives the same count and no longer restates it. `bash docs/audits/cf198-section-mapping.sh` prints the current derived counts and must end with `RESULT: OK`; `tests/selftest.sh` §39 fails with a named plan-side row when a mapping row is missing. The board figures on this line remain pinned to `2f07051` and were measured there: 350 task rows and 489 events (80 complete, 13 in_progress, 256 pending, 1 blocked), and `bash scripts/boardctl validate` printed `RESULT: OK (7 warning(s))` at that tip. Re-measure rather than treating them as current; every number on this line was measured on a named tree, and the earlier snapshots kept in the paragraphs below still reproduce at the tips they name.
 
 **Evidence snapshot (re-measured 2026-11-04T02:35Z at tip `d02916e`; the stamp read as a bare
 `2026-11-04 02:35` until this correction, and the tip, not the clock, is what reproduces these
@@ -170,7 +170,7 @@ A green suite is not PRD coverage, and the reverse gap matters as much as the fo
 31 arms, 88 `PASS` rows — and only three requirements have an arm that can fail on them (`CF-102` ←
 §2 and §14, `CF-105` ← §5, `CF-109` ← §12 and §13 partially, plus `CF-127` ← §31 as of the CF-127
 landing). Every other arm is governed by a spec, a
-rule or a board row, and the mapping below names every numbered section in the current tree. **The arm count is not restated here** — it is the single claim on the `**Current state**` line above (77 arms: 73 numbered sections and four lettered arms §4b, §7b, §31b, §32a), because a second numeric restatement is exactly what let the plan carry 68 and 71 in one file while each instrument graded a different sentence (CF-462). These counts are derived by `bash docs/audits/cf198-section-mapping.sh`, which also enforces the table's numbered-section coverage both ways — a section the tree carries and the table omits is a named plan-side failure, and a row the table names with no such section is a named tree-side one — so the next section that lands cannot leave the table or the count behind. The older
+rule or a board row, and the mapping below names every numbered section in the current tree. **The arm count is not restated here** — it is the single claim on the `**Current state**` line above, because a second numeric restatement is exactly what let the plan carry 68 and 71 in one file while each instrument graded a different sentence (CF-462). These counts are derived by `bash docs/audits/cf198-section-mapping.sh`, which also enforces the table's numbered-section coverage both ways — a section the tree carries and the table omits is a named plan-side failure, and a row the table names with no such section is a named tree-side one — so the next section that lands cannot leave the table or the count behind. The older
 section census in `docs/audits/cf099-prd-drift-probe.sh` still counts only numbered lines, so a lettered arm
 lands uncounted (`CF-113`, pending, owns that separate fix).
 
@@ -178,6 +178,7 @@ lands uncounted (`CF-113`, pending, owns that separate fix).
 |---|---|
 | §81 control-host verification of the node's recorded bus health | board `CF-162` (offline pre-fix false certification, unreachable and reachable bus, absent manifest, and node-create refusal) |
 | §82 pre-push census gate refuses a board append without a PRD re-anchor | board `CF-563` (temp-worktree red proof: the replayed append-without-re-anchor is refused with both count sets named, the census re-anchor passes, a status-flip at equal totals is refused, and `scripts/install-hooks.sh`'s installed pre-push hook reproduces both verdicts while a non-main ref stays ungated; installer is byte-idempotent) |
+| §83 a script with no suite arm is a FAIL | board `CF-348` (the doctrine in the *Testing doctrine* section: two-way census, named exemptions in `docs/audits/cf348-unarmed-scripts.txt`, red arms for an unarmed script, a stale exemption and an absent file) |
 | §1 every script parses | `AGENTS.md` conventions (`bash -n` clean) |
 | §2 the node checker fails on an empty PATH | `CF-102` (this one *is* a requirement arm) + board `CF-005` AC2 (a `FAILED: unbound variable` crash is not a `FAIL` row) |
 | §3 unreachable crier, one status code | `specs/NODE.md` layer 00 row shape (`--layers 00`, exactly one `FAIL reach:` row) |
@@ -272,6 +273,62 @@ bash -n scripts/*.sh scripts/harness/*.sh tests/*.sh
 The first command was executed for this snapshot and returned exit 0 with `SELFTEST: PASS`. The second is listed as a reproducible independent syntax check and was not run separately. `tests/selftest.sh` already performs shell parsing; retain its transcript as evidence. A useful evidence bundle for each execution is the exact command, UTC timestamp, exit code, stdout/stderr, relevant sanitized artifacts, and the commit/worktree revision. Do not attach secrets or private endpoints.
 
 Remote acceptance commands in the matrix are templates: substitute only authorized, accessible test values in the operator's environment. Do not commit substituted values or evidence containing credentials. Remote/live checks are **NOT RUN** in this plan's snapshot.
+
+## Testing doctrine — cadence, deliberate red, deferred scope
+
+Three rules govern how this plan is kept true. Each names the mechanism that enforces it, because
+a doctrine that only says "we test continuously" is prose.
+
+**1. Cadence — when the suite runs.** Continuous testing here means the suite runs at the commit
+boundary, not on a nightly timer:
+
+| Boundary | What runs | Where it is wired |
+|---|---|---|
+| every commit | the whole self-test — `bash tests/selftest.sh` — beside the secrets and lint lanes | `.gitreins/config.yaml`: `guards.test_command: bash tests/selftest.sh`, `test_mode: full`, `test_timeout: 900`, `hook_timeout: 1200` |
+| every push of `main` | `scripts/pre-push-census-check.sh` refuses a board append whose PRD census was not re-anchored in the same tree | installed by `scripts/install-hooks.sh` (CF-563); the hook protocol is exercised in `tests/selftest.sh` §82 |
+| every tick | the foreman runs `tests/selftest.sh` before it claims anything, and records the verdict on the row | `prompts/foreman.md:10` (step 3 of the tick) |
+| every release | a green suite from a **clean checkout**, not from a working copy | `prompts/releng.md:7` (step 1 of the release) |
+| every edit to this plan | `bash docs/audits/cf198-section-mapping.sh` and `bash docs/audits/cf099-prd-drift-probe.sh` must both print `RESULT: OK` / `OK:` | §39 grades the mapping table; both instruments grade the numbers on the `Current state` line |
+
+Two limits are measured, not assumed. The guard's test lane recognises a fixed set of source
+extensions, so a diff that stages none of them is graded without the suite running — a docs-only
+commit is therefore graded by the plan instruments in the last row, and any number it touches is
+re-measured by hand. And a green suite is not acceptance: the requirement matrix scores acceptance,
+and it says `NOT RUN` wherever no live run exists.
+
+**2. Deliberate red — a check that was never deliberately failed is not yet a check.** The
+instrument is a **red control**: the check is run against something that must fail, and that
+failure is asserted, before the check's PASS is believed. `AGENTS.md` rule 2 makes it the repo's
+norm ("Every check must be able to fail … `tests/selftest.sh` must contain a fixture that proves the
+failure path, and that fixture must itself be able to go green"), and it ships in three shapes:
+
+- a planted fixture — `tests/harness-conformance.sh --adapter-dir DIR` swaps the adapter set so the
+  battery is driven red on purpose (row §45);
+- a pinned pre-fix revision — §62 grades the verifier at `bf16c05`, which still prints
+  `VERIFY: PASS` on the node this tree refuses, and §81 grades `c70c3cf9`, whose bus leg cannot
+  fail;
+- a mutation check — the anti-gaming criterion below forces the checker to return success on a
+  known-bad fixture and requires the suite itself to turn red.
+
+A section whose PASS has no red arm is an observation, not a gate. Give it one, or delete it.
+
+**3. Deferred scope — recorded on the row, never in a paragraph.** Work this plan cannot accept yet
+stays on the board as a `pending` row carrying `deferred: true`, a `defer_review_by` date and a
+`defer_reason` — the shape `CF-001`, `CF-132` and `CF-136`–`CF-139` carry. `scripts/board_read.py`
+`deferral_holds` (`:86-104`) keeps such a row out of the dispatch pool and its summary prints
+`deferred : deferred=N` (`:182`); the status vocabulary also admits a literal `deferred` status,
+which the reader treats as terminal for dependency satisfaction (`:34-43`). Either way deferred is
+not a closure: the handbook's transition table returns it to `pending`
+(`docs/handbook/chapters/M4-board.md:608-611`). So deferred scope is read with
+`python3 scripts/board_read.py` and cited here by row id. It is never written as a "later" sentence,
+because a sentence in this file closes nothing and dispatches nobody.
+
+**A script with no suite arm is a FAIL, from a check.** `tests/selftest.sh` §83 enumerates every
+shipped script under `scripts/` and requires each to be named somewhere under `tests/` or to hold a
+justified line in `docs/audits/cf348-unarmed-scripts.txt`. The census is two-way: a new script with
+neither is refused by name, and a script that gains an arm while keeping its exemption is refused
+until that line is deleted, so the list cannot rot. Its own arms plant an unarmed script, a stale
+exemption and an exemption naming an absent file, and require the refusal each time.
 
 ## Dependencies and execution order
 

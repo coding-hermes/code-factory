@@ -1,0 +1,31 @@
+# cf348-unarmed-scripts.txt — the named exemption list for the script/arm census (CF-348).
+#
+# Rule: every shipped script under scripts/ is reached by a suite arm, or its absence is NAMED
+# here with the reason. tests/selftest.sh §83 reads this file and FAILS on:
+#   (a) a script that is neither named anywhere under tests/ nor listed below,
+#   (b) a line that names a script the tree does not carry,
+#   (c) a line whose script IS now named under tests/ — a stale exemption, which must be deleted
+#       in the same change that arms it.
+# An entry is a measurement, not a promise: the reason states why no arm exists today. Removing a
+# line is the fix for an armed script; adding a line is the last resort before writing an arm.
+#
+# `grep -rqF <basename> tests/` is the whole definition of "armed": the script must be reachable
+# from the suite surface (a section in tests/selftest.sh, a tests/test_*.py, or a tests/*.sh
+# fixture), not merely mentioned in prose elsewhere.
+
+scripts/panel_supervise.sh — developer loop for the handbook: keeps a panel round running until it converges; no gate invokes it and its failure mode is a stalled session, not a broken artifact
+scripts/panel_loop.py — the writer/judge panel runner behind panel_supervise.sh; spends provider tokens by design, so it cannot run inside the suite
+scripts/master_doc_panel.py — panel review of docs/master documents; reads and scores documents with a model, so it is not a hermetic suite leg
+scripts/reap_orphan_writers.py — kills panel writer sessions whose parent round is gone; a host-repair tool for the panel loop, with no artifact to grade
+scripts/dispatch_probe.py — measures whether this host can spawn a one-shot agent (CF-561); a live-host probe, not a hermetic check
+scripts/probe_cf426_tier2_bounded_docs.py — the reproducible CF-426 probe that drives the installed GitReins tier-2 evaluator; a one-row investigation instrument, not recurring coverage
+scripts/extract_owner_decisions.py — one-off enumeration of owner messages for the CF-335..CF-343 audit; superseded by the rows it produced
+scripts/build_book.py — renders the handbook PDF from BOOK.yaml by hand; the book is a deliverable, not a gate
+scripts/book_style.py — page styling module imported by build_book.py; no standalone entry point
+scripts/sheet_style.py — shared CSS/sheet language imported by the generators; no standalone entry point
+scripts/gen_nasa_handbook.py — alternate NASA-format handbook generator from docs/master; no gate invokes it
+scripts/gen_handbook_figures.py — regenerates the handbook figures from docs/SYSTEM-MODEL.yaml; a build step, not a check
+scripts/gen_system_views.py — draws the system views from docs/SYSTEM-MODEL.yaml; a build step, not a check
+scripts/gen_contract_register.py — generates Part IV of the handbook from the system model; a build step, not a check
+scripts/gen_unit_map.py — generates the unit-map PDF from docs/UNIT-MAP.yaml; a build step, not a check
+scripts/handbook_lint.py — the handbook markdown-debris lint; run by hand on a chapter edit (this row's verification step) and a legitimate candidate for a suite arm — it is listed here because no arm exists yet, not because it should stay unarmed

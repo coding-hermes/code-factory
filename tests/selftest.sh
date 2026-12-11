@@ -11106,6 +11106,103 @@ else
 fi
 rm -rf "$cf563"
 
+# CF-348: the doctrine rule "a script with no suite arm is a FAIL" is a CHECK here, not a sentence
+# in the acceptance plan. The census grades the shipped scripts/ tree against a NAMED exemption
+# list, and this section's own arms prove it can go red: an unarmed script is refused by name, a
+# stale exemption (a script that gained an arm but kept its line) is refused, and an exemption
+# naming a script the tree does not carry is refused.
+cf348_census() {  # <root> <baseline> — PASS/FAIL rows; rc 1 on any failure
+  local root=$1 baseline=$2 rc=0 rel line e
+  local -a found=() exempt=()
+  local -A claimed=()
+  shopt -s nullglob
+  found=("$root"/scripts/*.sh "$root"/scripts/*.py "$root"/scripts/harness/*.sh)
+  shopt -u nullglob
+  # the board entrypoint is an extensionless shell script; add it only when it exists, so a
+  # fixture tree without one is never reported as a script that was never there
+  [ -f "$root/scripts/boardctl" ] && found+=("$root/scripts/boardctl")
+  if [ "${#found[@]}" -eq 0 ]; then
+    printf '  FAIL  script-arms — no scripts found under %s/scripts (a census of nothing certifies nothing)\n' "$root"
+    return 1
+  fi
+  if [ ! -r "$baseline" ]; then
+    printf '  FAIL  script-arms — exemption list unreadable: %s\n' "$baseline"
+    return 1
+  fi
+  while IFS= read -r line; do
+    case "$line" in ''|'#'*) continue ;; esac
+    set -- $line
+    exempt+=("$1"); claimed["$1"]=1
+  done < "$baseline"
+  local armed=0 held=0
+  for f in "${found[@]}"; do
+    rel=${f#"$root"/}
+    if grep -rqF -- "$(basename "$f")" "$root"/tests 2>/dev/null; then
+      armed=$((armed + 1))
+      if [ -n "${claimed[$rel]:-}" ]; then
+        printf '  FAIL  script-arms — %s is named in tests/ but still holds an exemption: delete its line from %s\n' "$rel" "$baseline"
+        rc=1
+      fi
+    elif [ -n "${claimed[$rel]:-}" ]; then
+      held=$((held + 1))
+    else
+      printf '  FAIL  script-arms — %s has no arm in tests/ and no justified exemption in %s\n' "$rel" "$baseline"
+      rc=1
+    fi
+  done
+  for e in "${exempt[@]}"; do
+    [ -e "$root/$e" ] || { printf '  FAIL  script-arms — exemption names a script that does not exist: %s\n' "$e"; rc=1; }
+  done
+  [ "$rc" -eq 0 ] && printf '  PASS  script-arms — %s scripts: %s armed, %s exempt and named\n' "${#found[@]}" "$armed" "$held"
+  return "$rc"
+}
+
+say "83. a script with no suite arm is a FAIL, not an observation (CF-348)"
+cf348_out="$(cf348_census "$HERE" "$HERE/docs/audits/cf348-unarmed-scripts.txt" 2>&1)"; cf348_rc=$?
+if [ "$cf348_rc" -eq 0 ] && [[ "$cf348_out" == *'PASS  script-arms'* ]]; then
+  say "  PASS  a. shipped tree: $(printf '%s' "$cf348_out" | head -1 | sed 's/^  //')"
+else
+  say "  FAIL  a. shipped tree carries a script with no arm"; selftest_fail
+  printf '%s\n' "$cf348_out" | sed 's/^/    | /'
+fi
+cf348_dir=$(mktemp -d)
+mkdir -p "$cf348_dir/scripts/harness" "$cf348_dir/tests"
+printf '#!/usr/bin/env bash\n' > "$cf348_dir/scripts/unarmed.sh"
+printf '# no arm names the script yet\n' > "$cf348_dir/tests/t.sh"
+printf '# no exemptions\n' > "$cf348_dir/baseline.empty"
+cf348_out="$(cf348_census "$cf348_dir" "$cf348_dir/baseline.empty" 2>&1)"; cf348_rc=$?
+if [ "$cf348_rc" -ne 0 ] && [[ "$cf348_out" == *'scripts/unarmed.sh has no arm'* ]]; then
+  say "  PASS  b. an unarmed script is refused by name: scripts/unarmed.sh"
+else
+  say "  FAIL  b. the census did not refuse an unarmed script (exit $cf348_rc)"; selftest_fail
+  printf '%s\n' "$cf348_out" | sed 's/^/    | /'
+fi
+printf 'echo unarmed.sh\n' > "$cf348_dir/tests/t.sh"
+cf348_out="$(cf348_census "$cf348_dir" "$cf348_dir/baseline.empty" 2>&1)"; cf348_rc=$?
+if [ "$cf348_rc" -eq 0 ]; then
+  say "  PASS  c. the same fixture passes once a test names the script: $(printf '%s' "$cf348_out" | head -1 | sed 's/^  //')"
+else
+  say "  FAIL  c. an armed script was still refused (exit $cf348_rc)"; selftest_fail
+  printf '%s\n' "$cf348_out" | sed 's/^/    | /'
+fi
+printf 'scripts/unarmed.sh — armed now\n' > "$cf348_dir/baseline.stale"
+cf348_out="$(cf348_census "$cf348_dir" "$cf348_dir/baseline.stale" 2>&1)"; cf348_rc=$?
+if [ "$cf348_rc" -ne 0 ] && [[ "$cf348_out" == *'still holds an exemption'* ]]; then
+  say "  PASS  d. a stale exemption is refused: an armed script must lose its line"
+else
+  say "  FAIL  d. a stale exemption was accepted (exit $cf348_rc)"; selftest_fail
+  printf '%s\n' "$cf348_out" | sed 's/^/    | /'
+fi
+printf 'scripts/gone.sh — deleted\n' > "$cf348_dir/baseline.gone"
+cf348_out="$(cf348_census "$cf348_dir" "$cf348_dir/baseline.gone" 2>&1)"; cf348_rc=$?
+if [ "$cf348_rc" -ne 0 ] && [[ "$cf348_out" == *'does not exist: scripts/gone.sh'* ]]; then
+  say "  PASS  e. an exemption naming an absent script is refused"
+else
+  say "  FAIL  e. an exemption naming an absent script was accepted (exit $cf348_rc)"; selftest_fail
+  printf '%s\n' "$cf348_out" | sed 's/^/    | /'
+fi
+rm -rf "$cf348_dir"
+
 cf162_section
 say ""
 [ "$fails" -eq 0 ] && finish 0 || finish 1
