@@ -1251,3 +1251,4 @@
 {"id":1251,"timestamp":"2026-12-11T07:07:17Z","event_type":"task_completed","task_id":"CF-348","actor":"foreman","detail":"{\"status\":\"complete\",\"evidence_run_id\":\"d2cfda71\"}"}
 {"id":1252,"timestamp":"2026-12-11T07:07:59Z","event_type":"task_created","task_id":"CF-590","actor":"foreman","detail":"{\"id\":\"CF-590\",\"status\":\"pending\"}"}
 {"id":1253,"timestamp":"2026-12-11T07:17:44Z","event_type":"task_completed","task_id":"CF-359","actor":"foreman","detail":"{\"status\":\"complete\",\"evidence_run_id\":\"181a723b\"}"}
+{"id":1254,"timestamp":"2026-12-11T13:28:36Z","event_type":"task_created","task_id":"CF-591","actor":"foreman","detail":"{\"id\":\"CF-591\",\"status\":\"pending\"}"}
