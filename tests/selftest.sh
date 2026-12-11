@@ -7556,6 +7556,45 @@ else
     say "  FAIL  tracked python surface is red under $ruff_version at $ruff_bin: $n_find finding(s), first ${first:-unattributed}"; selftest_fail
     printf '%s\n' "$out" | sed 's/^/    | /'
   fi
+  # CF-591: the FORMATTER gate used to exist only in the Tier-1 commit guard, so a tree could
+  # sit formatter-red on main (b7c367d5, drift introduced by b154d818) for a whole window
+  # while hosted CI stayed green — the section graded `ruff check` only. This unnumbered arm
+  # (invisible to the cf198 arms_tree census by design) runs the SAME tree-wide command the
+  # guard runs (gitreins guard_manager.py::_ruff_format_command: `ruff format --check
+  # --force-exclude` over the tracked *.py list), with BOTH directions: the landed tree must
+  # print its "already formatted" census with exit 0, and a scratch copy of a tracked module,
+  # mechanically de-formatted, must exit non-zero naming that file.
+  fmt_tracked=$(git -C "$HERE" ls-files '*.py')
+  n_fmt=$(printf '%s\n' "$fmt_tracked" | grep -c . || true)
+  out=$("$ruff_bin" format --check --force-exclude $fmt_tracked 2>&1); rc=$?
+  if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q 'already formatted'; then
+    say "  PASS  tracked python surface formatter-clean: $n_fmt files already formatted ($ruff_version)"
+  else
+    offender=$(printf '%s\n' "$out" | grep -m1 -E 'Would reformat|unformatted' || echo unattributed)
+    say "  FAIL  tracked python surface is formatter-red under $ruff_version (exit $rc), first offender: $offender"; selftest_fail
+    printf '%s\n' "$out" | sed 's/^/    | /'
+  fi
+  # RED CONTROL: `git show` the tracked, formatted claim-vector module into the fixture dir
+  # and de-format it mechanically (widen the spaces around '='), so the red is the exact
+  # class the formatter exists to catch — not a hand-written bad file. The drifted copy must
+  # red naming itself; the untouched copy must stay green on the same command.
+  git -C "$HERE" show HEAD:tests/test_p5g37_claim_vectors.py > "$tmpd/cf591_clean.py"
+  sed 's/ = /   =   /g' "$tmpd/cf591_clean.py" > "$tmpd/cf591_drifted.py"
+  out=$("$ruff_bin" format --check --force-exclude "$tmpd/cf591_clean.py" 2>&1); rc=$?
+  if [ "$rc" -eq 0 ]; then
+    say "  PASS  untouched tracked copy stays formatter-clean -> exit 0 ($ruff_version)"
+  else
+    say "  FAIL  the untouched tracked copy reds under the formatter, so the arm cannot go green (exit $rc)"; selftest_fail
+    printf '%s\n' "$out" | sed 's/^/    | /'
+  fi
+  out=$("$ruff_bin" format --check --force-exclude "$tmpd/cf591_drifted.py" 2>&1); rc=$?
+  if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'cf591_drifted.py'; then
+    named=$(printf '%s\n' "$out" | grep -m1 -E 'Would reformat|unformatted')
+    say "  PASS  de-formatted tracked copy -> exit $rc naming it: $named ($ruff_version)"
+  else
+    say "  FAIL  the de-formatted control did not red naming the file under $ruff_version (exit $rc)"; selftest_fail
+    printf '%s\n' "$out" | sed 's/^/    | /'
+  fi
   rm -rf "$tmpd"
 fi
 # END python-lint

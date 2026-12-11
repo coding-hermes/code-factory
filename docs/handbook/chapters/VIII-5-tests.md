@@ -26,6 +26,16 @@ the overall command succeeds, or a control arm can silently run the fixed source
 A red suite does not by itself identify a product regression: load-sensitive flakes and inherited
 fixture failures must be separated from a failure introduced by the current change.
 
+Since CF-591, the repository gate also grades the FORMATTER, not only the lint lane. Section 51 of
+`tests/selftest.sh` runs the guard's tree-wide command (`ruff format --check --force-exclude` over
+every tracked `*.py`, as `gitreins/engine/guard_manager.py::_ruff_format_command` builds it) in an
+unnumbered arm with both directions: the landed tree must print its `already formatted` census with
+exit 0, a mechanically de-formatted scratch copy of a tracked module must exit non-zero naming that
+file, and the untouched copy of the same module must stay green on the same command. Before this
+arm the formatter existed only in the Tier-1 commit guard, so a formatter-red tree could sit on
+main with hosted CI green — measured at `b7c367d5` (drift introduced by `b154d818`), where run
+48786286549 stayed green because the suite graded `ruff check` only.
+
 ## 3. Submodule inventory
 
 | Unit | Responsibility | Classification | Evidence |
