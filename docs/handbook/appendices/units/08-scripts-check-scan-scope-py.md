@@ -9,6 +9,92 @@
 
 ## 1. Purpose and why it matters
 
+### Commit-gate secrets scanner boundary (CF-341)
+
+This posture checker never performs a scan, and no file in this repository produces
+the pre-commit secrets row. That row comes from the external GitReins guard
+(`gitreins guard`, engine `0.17.0` at pin `d3015c4a`), which owns **two** scanners and
+picks between them at run time:
+
+| Scanner | What it is | Runs when | Coverage |
+|---|---|---|---|
+| `gitleaks` | the real scanner, a separate binary | always tried first: the guard spawns `gitleaks protect --staged --source . --verbose --no-banner [--config .gitleaks.toml]` and lets `PATH` resolve the program (gitreins `engine/guard_manager.py`, lines 2586-2611) | full rule corpus and entropy detection, at the scope `.gitleaks.toml` derives here |
+| the built-in fallback | `_builtin_secrets_scan()`, in-process Python (gitreins `engine/guard_manager.py`, line 2922) | the `gitleaks` exec raises `FileNotFoundError` (`:2693-2713`) or any other exception (`:2714-2715`); under `--full` at `:2786-2802` | a fixed provider-pattern table only, with the skips listed below |
+
+The expected path is a hint, not the resolution rule. On that `FileNotFoundError` the
+guard names the operator's `$HOME/go/bin/gitleaks` —
+`expected = os.path.join(os.path.expanduser("~"), "go", "bin", "gitleaks")`, gitreins
+`engine/guard_manager.py`, line 2697, repeated at `:2788` — prints `gitleaks not found
+at expected path … using the built-in secrets scanner instead` with an install hint
+(`:2699-2704`), records `GITLEAKS_SCANNER = SCANNER_NOT_RUN` (`:2712`), and the
+console row then reads `✓ secrets — clean (builtin cross-check; gitleaks not on PATH)`.
+The path is `$HOME`-relative, so it is host-specific by construction: on a bunker agent
+the same code prints that agent's own home path, not this one. And it is *not* how the
+guard finds the scanner — the guard execs a bare `gitleaks` and relies on `PATH`
+carrying it, which is why the hint names where a `go install` would have put it.
+
+Why that path is written `$HOME`-relative here and not expanded: §61's publication
+gate (`cf050_publish_gate`, [tests/selftest.sh:8953-8980]) refuses any absolute
+host-home path in the published tree with a baseline of zero, board and evidence
+excluded — measured, not assumed: an expanded spelling in this file turns the suite
+red with `  FAIL  publish paths — baseline 0, current 1; paths:
+docs/handbook/appendices/units/08-scripts-check-scan-scope-py.md`. CF-341's own
+acceptance command greps this file for the expanded literal, so the two criteria are
+mutually exclusive; the `$HOME` form is the one the guard itself derives, and it keeps
+the suite green.
+
+What the fallback cannot detect, read off its source rather than asserted: it skips
+documentation outright — any path containing `.memory-bank/`, `docs/`,
+`CONTRIBUTING.md`, `SECURITY.md`, or ending `.md` (`:3100-3104`) — skips every test
+file (`_is_test_file`, `:3111`), skips any content over 1 MB (`:3129`, `:3135`),
+honours `.gitleaks.toml` `[allowlist] paths` (`:3091`), and matches only a fixed table
+of whole-word provider patterns: OpenSSH/RSA/EC/PGP private keys, `ghp_`/`gho_`,
+`glpat-`, `sk-`, `AKIA…`, AWS secret keys, `AIza…`, `dop_v1_`, `sk_live_`/`rk_live_`,
+Azure `AccountKey`, `xox[baprs]-`, and generic api_key/JWT/password/token shapes.
+There is no entropy check and no rule corpus. A secret that is none of those shapes,
+is split across a line break, is base64 or otherwise encoded, or lives in a `.md`
+file, a test file or a >1 MB artifact is invisible to it — which is exactly the
+content the real scanner exists to catch. A clean fallback row means "the shapes it
+knows are absent", never "no secret is present", and a scope `RESULT: OK` says even
+less: only that the allowlist block matches `git status --ignored`.
+
+What this repository now does about it, and what it cannot do. `scripts/gitleaks_scope.py`
+owns the tier-1 scope, so it is where the boundary is stated in code: when `gitleaks`
+is not on `PATH` — the same test the guard's exec makes — every `--write` and
+`--check` run prints a WARN naming the guard's expected install path and the
+fallback's blind spot, before its own verdict
+[scripts/gitleaks_scope.py:111-136] [scripts/gitleaks_scope.py:493-497]. Exit
+statuses are unchanged, because CF-307's rule still holds: a scope can be in sync
+while the scanner is not installed, and an absent scanner must be visible without
+blocking a commit. What an in-repo change cannot do is rewrite the pre-commit row
+itself: the degradation is emitted by the external guard, so this repository can now
+make the condition loud on the scope route and name the expected path, but the
+`✓ secrets — clean (builtin cross-check …)` row stays as it is until the producer
+changes. That upstream change is still owed; §6 carries it as a live defect.
+
+CF-341 verification (measured 2026-12-11, worktree of `9e3d76d3`, Python 3.14.9,
+user `kara`):
+
+| # | Check | Command | Result |
+|---|---|---|---|
+| 1 | Absent scanner -> WARN naming the expected path, scope still `OK`, rc 0 | `PYTHONDONTWRITEBYTECODE=1 python3 -B tests/test_scan_scope.py` (arm `test_a_…`) | **PASS** — `WARN  gitleaks-scope: gitleaks is not on PATH … expected install path <fixture home>/go/bin/gitleaks`, then `RESULT: OK` |
+| 2 | Green control: scanner on `PATH` -> no WARN | same suite, arm `test_c_binary_on_path_is_silent` | **PASS** — no `WARN` in the output |
+| 3 | Scanner at the expected path but off `PATH` -> still a WARN (the guard execs from `PATH`) | same suite, arm `test_b_…_off_path_still_warns` | **PASS** |
+| 4 | RED control: the same fixture under the pre-fix source prints no WARN | same suite, arm `test_d_pre_fix_source_reads_clean_with_no_warn`, which loads `9e3d76d3:scripts/gitleaks_scope.py` | **PASS** — old code: `RESULT: OK`, no `WARN`; new code on the identical tree: WARN |
+| 5 | RED control out-of-band: revert only the emission on the real tree | `scanner_warning` replaced by a no-op, then `main(["--check"])` at the repo root | **PASS** — reverted run fails arm 1's assertion (`AssertionError`), live run satisfies it; the bytes are the only difference |
+| 6 | The suite really runs these arms | `grep -n test_scan_scope tests/selftest.sh` | [tests/selftest.sh:2328] invokes the file, so a green run covers arms 1-4 |
+| 7 | Nothing here blocks a commit | exit status of every arm above | rc 0 in all four: the WARN is a row, not a failure |
+
+Two limits worth stating plainly. First, the WARN samples *this* process's `PATH`; a
+hook that runs with a different `PATH` can still fall back silently, so the WARN is
+evidence about the scanner's availability, not proof of which scanner ran — only the
+guard's own row in `.gitreins/history/` carries `SCANNER_NOT_RUN`. Second,
+`python3 scripts/gitleaks_scope.py --check` exits 1 in this worktree for a reason
+that predates CF-341: the derived set and the committed block disagree on
+`.ruff_cache/`, and the pre-fix source (`git show 9e3d76d3:scripts/gitleaks_scope.py`)
+prints the identical `FAIL … not the derived set in derived order`. That drift is
+`.gitleaks.toml` business, not this unit's, and `--write` is the recorded remedy.
+
 - What it is: a **posture-doc gate**, not a scanner. It never runs a scan, never shells out and never opens a socket: the only I/O is one directory listing per surface plus `read_text` on the files it polices [scripts/check_scan_scope.py:109-188]. Its rule, restated from the module docstring [scripts/check_scan_scope.py:2-28]: a line that names the scanner — the bare token `gitleaks`, any case, so `Gitleaks` counts but a config path such as `.gitleaks.toml` or an artifact name such as `cf-master-gitleaks.json` does not — is a claim, and a claim is satisfied only by a real command: an inline code span whose **first shell token** is `gitleaks` (case-insensitive) and which also carries an `--log-opts` or `--log-opts=<range>` token [scripts/check_scan_scope.py:72] [scripts/check_scan_scope.py:75] [scripts/check_scan_scope.py:86-88] [scripts/check_scan_scope.py:91-106].
 - The scope it declares, and only this scope: every file matching `code-factory-releng-*.md` directly inside `docs/audits` (one `os.scandir` listing plus a case-sensitive `fnmatch.fnmatchcase` on the entry name, so exactly one directory depth and no descent) plus the single fixed path `docs/SECURITY-TRIAGE.md` [scripts/check_scan_scope.py:64-66] [scripts/check_scan_scope.py:120-126] [scripts/check_scan_scope.py:144-159]. Nothing else in the tree is read — not `docs/master`, not `README.md`, not `docs/audits/*` under any other file name.
 - How a path is judged in or out: membership is decided by the entry **name** at exactly one depth [scripts/check_scan_scope.py:125], and the fixed file is appended only when `os.path.lexists` is true [scripts/check_scan_scope.py:150-152]. A surface the gate cannot read is not an empty surface: a missing, non-directory or unlistable `docs/audits`, a dangling symlink, a non-regular file or an unreadable document raises `UnreadablePath` and exits 2 naming the path and reason [scripts/check_scan_scope.py:78-79] [scripts/check_scan_scope.py:112-130] [scripts/check_scan_scope.py:153-157] [scripts/check_scan_scope.py:177-180]. Plain absence of the optional fixed file is not fatal, but the OK line names it (`not present — not read`) so a reader can tell "not present" from "not read" [scripts/check_scan_scope.py:228-230].
@@ -266,7 +352,7 @@ rc=2
 
 What the real tree is measured to contain: seven files match the glob and `docs/SECURITY-TRIAGE.md` is appended [scripts/check_scan_scope.py:120-126] [scripts/check_scan_scope.py:144-159]; the twelve claims are `docs/audits/code-factory-releng-2026-11-04-CF-161.md:25`, two in `docs/audits/code-factory-releng-2026-11-04-CF-163-AC3.md` (`:48`, `:77`), `docs/audits/code-factory-releng-2026-11-04-CF-163.md:25`, `docs/audits/code-factory-releng-2026-11-06.md:250`, four in `docs/audits/code-factory-releng-2026-11-14.md` (`:126`, `:127`, `:183`, `:218`), two in `docs/audits/code-factory-releng-2026-11-15.md` (`:143`, `:212`) and `docs/audits/code-factory-releng-2026-12-02.md:117`. `docs/SECURITY-TRIAGE.md` is scanned and contributes zero claims, which is why the count is 12 and not more. The 2026-11-05 revision of this unit counted 8 claims at the same command; the count grew because four releng docs landed since, and the per-file line sets shifted because the CF-309 token no longer counts `.gitleaks.toml`-style config paths or `cf-master-gitleaks.json`-style artifact names as claims [scripts/check_scan_scope.py:68-72] — a claim is still a line that pairs the scanner token with a `--log-opts` command span.
 
-Self-application: the gate polices `docs/audits/`, not `docs/handbook/`, so nothing in this document is in its scope today. It is written to the same rule anyway — every line here that contains the token `gitleaks` also contains `--log-opts` — so widening `AUDIT_PATTERN` would not redden the tree on this file. Checkable with `grep -n gitleaks docs/handbook/appendices/units/08-scripts-check-scan-scope-py.md | grep -v -- --log-opts`, which prints nothing.
+Self-application: the gate polices `docs/audits/`, not `docs/handbook/`, so nothing in this document is in its scope today. The 2026-12-03 revision of this paragraph asserted the file was written to the same rule anyway and that `grep -n gitleaks docs/handbook/appendices/units/08-scripts-check-scan-scope-py.md | grep -v -- --log-opts` printed nothing. Measured on 2026-12-11, both halves were already false: that crude grep prints 18 lines, and the gate's rule is stricter than "the line also mentions `--log-opts`" — prose naming the flag is not a command span — so copying this file to `docs/audits/code-factory-releng-cf341-probe.md` and running the gate over it reports `RESULT: FAIL (60 violation(s))`, most of them the rule prose and quoted gate output in §3 and §5. Widening `AUDIT_PATTERN` to `docs/handbook/` would therefore redden this unit on 60 lines; it is a source change plus a rewrite of the quoted rows, not a one-line edit. The CF-341 boundary section above adds lines that name the scanner without a scope because they describe the scanner's path and blind spot, not a scan's outcome — the token rule cannot tell those apart, which is the rule's declared limit, not a claim of compliance here.
 
 ## 4. Metrics emitted
 
@@ -299,6 +385,7 @@ Direction is the module's behaviour as measured, not a preference: **fail closed
 
 | Failure | Presents as | Direction | Distinguished from | Recovery |
 |---|---|---|---|---|
+| External pre-commit secrets producer: `gitleaks` absent from `PATH` | a clean secrets row produced by the fallback — `✓ secrets — clean (builtin cross-check; gitleaks not on PATH)` — plus the hint `gitleaks not found at expected path <home>/go/bin/gitleaks — using the built-in secrets scanner instead`, which is logged at debug and carried as `warning` (gitreins `engine/guard_manager.py`, lines 2693-2713) | **live, external** — the producer is not in this repository, so no in-repo change can rewrite that row; the CF-341 scope WARN only makes the same condition loud on the scope route (§1), emitting `  WARN  gitleaks-scope: gitleaks is not on PATH …` with rc 0 [scripts/gitleaks_scope.py:111-136] | the in-repo WARN does not run either scanner and does not inspect the guard's `PATH` — a hook with a different `PATH` can still fall back with no WARN anywhere in this repo | fix the producer to raise the secrets row to WARN and print which scanner ran, then re-run the six logged cases; until then read `SCANNER_NOT_RUN` out of `.gitreins/history/<date>/<run>/` rather than trusting the row text |
 | A doc line names a `gitleaks` claim with no compliant `--log-opts` span | `  FAIL  audit-scope: <relpath>:<lineno> …` + `RESULT: FAIL (n violation(s))`, exit 1 [scripts/check_scan_scope.py:221-227] | **fail closed** — the intended case, and the only case that exits 1 | The unreadable arms exit 2 with `RESULT: FAIL (unreadable path)`; a violation run never prints `unreadable` | add the scope as a command span on that line, or drop the claim |
 | `docs/audits/` is unreadable (mode 000, ACL, or a mount that went away) | `  FAIL  audit-scope: <path> unreadable (Permission denied)`, exit 2 — `os.scandir` raises where the old `Path.glob` returned `[]` [scripts/check_scan_scope.py:120-130] | **fail closed** — was **defect 1**, fixed by `b52df08a` (CF-307); the 2026-11-05 measurement printed `no posture docs found`, exit 0 | An empty-but-readable surface prints `audit surface read, 0 posture docs` and exits 0 (arm K) | restore the mode; the exit-2 row names the path and reason |
 | `docs/SECURITY-TRIAGE.md` is a dangling symlink | `  FAIL  audit-scope: docs/SECURITY-TRIAGE.md is a dangling symlink (-> <target>)`, exit 2 [scripts/check_scan_scope.py:153-155] | **fail closed** — was **defect 2**, fixed by `b52df08a`; the 2026-11-05 measurement dropped the surface silently, exit 0 | Plain absence of the optional file is not fatal and is named in the OK line [scripts/check_scan_scope.py:228-230] | repoint or delete the link |
