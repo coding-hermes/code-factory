@@ -1243,3 +1243,4 @@
 {"id": 1243, "timestamp": "2026-12-10T14:07:55Z", "event_type": "task_created", "task_id": "CF-587", "actor": "foreman", "detail": "{\"id\":\"CF-587\",\"status\":\"pending\"}"}
 {"id": 1244, "timestamp": "2026-12-10T23:16:41Z", "event_type": "task_created", "task_id": "CF-588", "actor": "foreman", "detail": "{\"id\":\"CF-588\",\"status\":\"pending\"}"}
 {"id": 1245, "timestamp": "2026-12-10T23:50:01Z", "event_type": "task_completed", "task_id": "CF-461", "actor": "foreman", "detail": "{\"status\":\"complete\",\"evidence_run_id\":\"32826ab8\"}"}
+{"id": 1246, "timestamp": "2026-12-11T02:20:13Z", "event_type": "task_completed", "task_id": "CF-341", "actor": "foreman", "detail": "{\"status\":\"complete\",\"evidence_run_id\":\"6d2f3ee6\"}"}
