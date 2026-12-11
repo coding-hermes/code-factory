@@ -44,7 +44,9 @@ public repo.
 6. Read the board back after any write. A zero exit from `create`, `update` or `event` is the
    tool's claim, not the proof: assert the expected line-count delta on both JSONL files, re-read
    the affected row (`scripts/boardctl show <id>`), and run `scripts/boardctl validate` before the
-   write counts as done (CF-344).
+   write counts as done (CF-344). `scripts/board_write_check.py` checks these obligations for
+   each write in a supplied JSONL transcript; it checks recorded steps, not unrecorded writes
+   or the truth of self-reported observations. Its docstring defines the transcript format.
 
 ## Closure evidence shapes
 

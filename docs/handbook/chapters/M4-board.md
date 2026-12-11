@@ -106,7 +106,9 @@ home for its behaviour is this chapter (OUTLINE M4.S1 "write and validate rows (
   by CF-344). The file-level form of the same rule is older: "Append only. Never rewrite the
   file wholesale; after any write, assert the line count." (AGENTS.md:55, `The board`). The read
   side resolves the canonical ref first (`board_read.py`, above), and `board_drift.py` proves
-  the local copy equals the published ref at commit time (§7 drift row).
+  the local copy equals the published ref at commit time (§7 drift row). The
+  `scripts/board_write_check.py` transcript checker and CF-527 fixture arm in
+  `tests/selftest.sh` check the recorded read-back steps; they do not observe unrecorded writes.
 
 **Board law (CF-344, AC3).** The owner's board rules existed only as chat when the mapping seats
 counted this slice: 23 distinct requirements, 9 covered, 14 gaps (CF-344 reasoning; filed by

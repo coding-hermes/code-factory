@@ -888,6 +888,49 @@ say "7. the board is valid JSONL"
 b="$HERE/.coding-hermes/board/tasks.jsonl"
 board_arm "$b" || selftest_fail
 
+# CF-527: grade a recorded write, and prove each obligation can turn this arm red.
+say "  ..    CF-527 board write read-back transcript"
+cf527_dir=$(fixture_root)
+if [ -z "$cf527_dir" ]; then
+  say "  FAIL  CF-527 fixture root"; selftest_fail
+else
+  for cf527_arm in compliant no-line-count-delta no-show-reread no-validate wrong-id bad-delta prewrite second-write; do
+    mkdir -p "$cf527_dir/$cf527_arm"
+    cf527_file="$cf527_dir/$cf527_arm/sequence.jsonl"
+    cf527_write='{"step":"write","id":"FIXTURE-1","exit_code":0}'
+    cf527_counts='{"step":"counts","files":{"tasks.jsonl":{"before":4,"after":5,"expected_delta":1},"events.jsonl":{"before":8,"after":9,"expected_delta":1}}}'
+    cf527_show='{"step":"show","command":"scripts/boardctl show","id":"FIXTURE-1","exit_code":0}'
+    cf527_validate='{"step":"validate","command":"scripts/boardctl validate","exit_code":0}'
+    [ "$cf527_arm" != prewrite ] || printf '%s\n' "$cf527_counts" "$cf527_show" "$cf527_validate" >> "$cf527_file"
+    printf '%s\n' "$cf527_write" >> "$cf527_file"
+    case "$cf527_arm" in
+      no-line-count-delta|prewrite) ;;
+      bad-delta) printf '%s\n' '{"step":"counts","files":{"tasks.jsonl":{"before":4,"after":5,"expected_delta":1},"events.jsonl":{"before":8,"after":8,"expected_delta":1}}}' >> "$cf527_file" ;;
+      *) printf '%s\n' "$cf527_counts" >> "$cf527_file" ;;
+    esac
+    case "$cf527_arm" in
+      no-show-reread|prewrite) ;;
+      wrong-id) printf '%s\n' '{"step":"show","command":"scripts/boardctl show","id":"FIXTURE-2","exit_code":0}' >> "$cf527_file" ;;
+      *) printf '%s\n' "$cf527_show" >> "$cf527_file" ;;
+    esac
+    case "$cf527_arm" in no-validate|prewrite) ;; *) printf '%s\n' "$cf527_validate" >> "$cf527_file" ;; esac
+    [ "$cf527_arm" != second-write ] || printf '%s\n' '{"step":"write","id":"FIXTURE-2","exit_code":0}' >> "$cf527_file"
+    cf527_out=$(python3 -B "$HERE/scripts/board_write_check.py" --fixture "$cf527_dir/$cf527_arm" 2>&1); cf527_rc=$?
+    case "$cf527_arm" in
+      compliant) cf527_expected='READBACK: PASS'; cf527_want=0 ;;
+      no-line-count-delta|bad-delta|prewrite|second-write) cf527_expected='READBACK-MISSING no-line-count-delta'; cf527_want=1 ;;
+      no-show-reread|wrong-id) cf527_expected='READBACK-MISSING no-show-reread'; cf527_want=1 ;;
+      no-validate) cf527_expected='READBACK-MISSING no-validate'; cf527_want=1 ;;
+    esac
+    if [ "$cf527_rc" -eq "$cf527_want" ] && [[ "$cf527_out" == *"$cf527_expected"* ]]; then
+      say "  PASS  CF-527 $cf527_arm exit=$cf527_rc $cf527_expected"
+    else
+      say "  FAIL  CF-527 $cf527_arm exit=$cf527_rc expected=$cf527_want $cf527_expected: $cf527_out"; selftest_fail
+    fi
+  done
+  rm -rf "$cf527_dir"
+fi
+
 # Part of section 7: no new numbered section or census change.
 tmpd=$(mktemp -d)
 git init -q -b main "$tmpd/repo"
