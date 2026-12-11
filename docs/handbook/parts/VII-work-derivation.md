@@ -727,22 +727,23 @@ with an ordered `claims` array and digest-bound `wave-plan.v1`. The broker creat
 one row/event pair and one claim generation per member in a single remote CAS. It
 returns no grant until the remote marker and every fenced lease are proven. Any
 conflict refreshes and re-derives the whole group before launching any member; a
-first-member launch after CAS loss is a contract violation. Existing
-`cf.board-claim.v1` is limited to renew/release. Lease expiry alone never authorizes
-replacement. Resource enforcement is VI.35.2, not a local Git lock.
+first-member launch after CAS loss is a contract violation. Renew and release use
+transitions of the same request body, not a separate claim version. Lease expiry alone
+never authorizes replacement. Resource enforcement is VI.35.2, not a local Git lock.
 
 Closeout is idempotent by `(task_id,revision,claim_id,claim_generation,attempt_id,
 evidence_run_id,tree_digest)`. A correction retains the same task and active row,
 starts a new fenced attempt, and never depends on its own correction. A stale sibling
 settlement cannot close or release the current claim. If release is required,
 quiescence precedes pending; only then can a new group claim select the row.
-Validation refusals before staging leave canonical state unchanged. Any partial
-staging/publication or event failure records PARTIAL_WRITE with operation ID and
-marks scheduling UNAVAILABLE until M4 repair reads the remote ref, verifies the
-complete group row/event/claim set and either adopts it or retries from the current
-revision. No blanket unchanged-store claim applies to uncertain publication.
-Scheduler admission may decide whether a lane runs, but cannot claim a task or
-substitute for this foreman-owned board transaction.
+Validation refusals and private staging failures leave canonical state unchanged;
+the latter return `STAGING_FAILED`. An uncertain publication requires remote marker
+readback before retry. A published malformed marker or row/event pair returns
+`PARTIAL_WRITE`, records `REPAIR_REQUIRED` and makes scheduling `UNAVAILABLE` until
+the manager's board adapter preserves the bad commit, publishes a correction from
+the last verified parent and validates its remote readback as M4 §15.3 requires.
+Scheduler admission may decide whether a lane runs, but only the broker publishes the
+board transaction; the foreman requests and coordinates retries.
 
 ## VII.16 Round crash recovery without double-counting
 

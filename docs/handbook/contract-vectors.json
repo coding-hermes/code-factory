@@ -788,7 +788,8 @@
       "name": "atomic three-task group claim",
       "canonical_json": "{\"board_id\":\"board-main\",\"board_revision\":\"1111111111111111111111111111111111111111\",\"claims\":[{\"claim_generation\":0,\"created_seq\":11,\"expected_revision\":1,\"expected_status\":\"pending\",\"task_id\":\"T1\"},{\"claim_generation\":0,\"created_seq\":12,\"expected_revision\":1,\"expected_status\":\"pending\",\"task_id\":\"T2\"},{\"claim_generation\":0,\"created_seq\":13,\"expected_revision\":1,\"expected_status\":\"pending\",\"task_id\":\"T3\"}],\"evidence_refs\":[],\"idempotency_key\":\"wave-1-key\",\"lease_expires_at\":\"2026-11-11T19:03:00Z\",\"operation_id\":\"op-wave-1\",\"ordering\":\"created_seq ASC, id ASC; dependencies must be settled; correction retains its original worker\",\"owner_fence\":{\"authority_id\":\"auth-1\",\"epoch\":7,\"owner_id\":\"manager-1\",\"project_id\":\"code-factory\"},\"project_id\":\"code-factory\",\"schema_version\":\"cf.board-group-claim.v1\",\"transition\":\"claim\"}",
       "canonical_sha256": "42d3c3cc656afe9b88a9ed199bcc6d31cea06bbda1cfd89a6ffcbde9bf2cf738",
-          "fixture_encoding": "Each row and event is RFC 8785 canonical JSON plus LF, in array order; whole-file digests cover prior images followed by appended images. The prior Git OID is a fixture, not a computed Git object.",
+          "fixture_encoding": "Both files start with the JSONL header below, then prior images followed by appended images in array order. Each object is RFC 8785 canonical JSON plus LF; whole-file digests cover the header and all images. Individual row and event digests cover canonical JSON without LF. Git OIDs are fixture identities, not computed Git objects.",
+          "jsonl_header": {"schema_version": "cf.board.v1", "kind": "header", "project_id": "code-factory", "board_id": "board-main"},
         "prior_rows": [
           {
             "acceptance_criteria": [
@@ -1212,8 +1213,8 @@
             }
           ],
           "wave_plan_digest": "5dff56c3916c11b1b049182d4a9f1aa4377c7cf603d8a5bbf58d269ff32a89ff",
-          "tasks_digest": "5ce702bc7845d120f39bfff057ec47376515f01aa09ec259e3b8216ead565957",
-          "events_digest": "9a62edd0814408fd037014f73fe62fc181c2321e613adac161d2668141f0b0ca"
+          "tasks_digest": "cccc5bd5c7482e0d88c6ad37917194059a3aad94129380cdda91fcdb7ec0dc24",
+          "events_digest": "d2a1869670748c2810426fabf17628671aa316ed04ce2d6e3d43ca7248a4b66f"
         },
         "expected_readback": {
           "operation_id": "op-wave-1",

@@ -1657,8 +1657,9 @@ Stale revision is `CLAIM_CONFLICT`, stale owner is `STALE_OWNER`; CONFLICT/FENCE
 are translated only at the legacy boundary. Claim generation increments under
 remote ref CAS and also checks the project Fence. The broker judges lease expiry
 using its authority clock; default lease is 120 seconds, renewed every 40 seconds.
-The foreman owns claim retries (fetch/revalidate dependencies and authorization,
-then new CAS, at most five conflicts before named deferral). Scheduler owns its
+The foreman coordinates claim retries with the broker, which fetches and revalidates
+dependencies and authorization and submits the new CAS, at most five conflicts before
+named deferral. Scheduler owns its
 pre-admission and post-result refresh only; it does not synchronize a foreman's
 unpublished task changes. A successful CAS wakes scheduler eligibility at the new
 revision. A lost acknowledgement is resolved by operation marker lookup before

@@ -932,4 +932,4 @@ RECONCILE - audit a claimed-done row against its evidence
 √ MATCH - the row closes only on evidence tied to the exact tree
 ```
 
-ch:trace row=P5G-10 spec=docs/handbook/chapters/M4-board.md#15 wave=none:serial-worker test=docs/handbook/contract-vectors.json::CV-04-A..F doc=docs/handbook/chapters/M4-board.md prompt=none:worker-brief evidence=docs/handbook/contract-vectors.json witness=docs/handbook/contract-vectors.json verdict=none:foreman-runs-gitreins commit=none memory=none:foreman-writes
+ch:trace row=P5G-10 spec=docs/handbook/chapters/M4-board.md#15 wave=none:serial-worker test=docs/handbook/contract-vectors.json::CV-04-A..G doc=docs/handbook/chapters/M4-board.md prompt=none:worker-brief evidence=docs/handbook/contract-vectors.json witness=docs/handbook/contract-vectors.json verdict=none:foreman-runs-gitreins commit=none memory=none:foreman-writes

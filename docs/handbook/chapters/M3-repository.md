@@ -707,8 +707,10 @@ criteria/verdict/evidence digests and P's remote ancestry; it never pretends the
 tree of C equals P. If C changes any implementation, policy or dependency file it is
 not a closure-only commit and requires a new full integration verdict. A closure
 receipt in the broker journal names C after its ref update; neither C's marker nor
-its event embeds C's own hash. Claim markers similarly contain parent_revision only.
-This removes the recursive demand to re-grade the commit that records the grade.
+its event embeds C's own hash. Claim markers likewise omit the candidate OID;
+the candidate's Git parent and the broker effect journal record the relevant OIDs,
+as specified by M4 §15.2 and Part I §1.9.6. This removes the recursive demand to
+re-grade the commit that records the grade.
 
 ### 17.4 Evidence references and loss recovery
 
