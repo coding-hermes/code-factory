@@ -213,6 +213,7 @@ class FakeBus:
     def __init__(self, message):
         self.message = message
         self.deliveries = []
+        self.acks = []
         self.requests = []
 
     def request(self, method, url, body=None, headers=None, timeout=None):
@@ -239,6 +240,7 @@ class FakeBus:
         return True
 
     def ack(self, signer, ident, lease_id, message_ids, args):
+        self.acks.append(list(message_ids))
         return True
 
 
@@ -329,8 +331,17 @@ def test_worker_loop_records_ledger_and_replays_on_redelivery(tmp_path, monkeypa
     second_output = io.StringIO()
     assert run_once(bus, worker_identity(tmp_path), monkeypatch, second_output) == 0
     assert fake_harness.calls == 1, "the redelivered message re-ran the harness"
-    assert len(bus.deliveries) == 2
-    assert bus.deliveries[1] == bus.deliveries[0]
+    # CF-359 changed the second half of this contract: a redelivery replays the recorded result
+    # and does NOT post it again, because the bus already ACCEPTED it (the accepted-delivery
+    # ledger). Posting it a second time is a second queue entry — measured queue_depth 1 -> 2 —
+    # which is the defect this row was raised on. What CF-132 pinned (no re-run) still holds.
+    assert len(bus.deliveries) == 1, (
+        "the redelivery posted an already-accepted result again"
+    )
+    assert len(bus.acks) == 2 and bus.acks[1] == ["relay-message-1"], (
+        "the redelivery skipped the post but left the message unacked, so the loop cannot settle"
+    )
     assert "was already executed — returning the recorded result, not re-running" in (
         second_output.getvalue()
     )
+    assert "was accepted by the bus at" in second_output.getvalue()
