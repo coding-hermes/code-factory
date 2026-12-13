@@ -376,6 +376,16 @@ audience:<registered-principal>
 ```
 
 Request audience is `crier.factory`; response audience is the original requester.
+
+**Implementation boundary (CF-590).** The five-line profile above is the required
+custody design, not a description of the currently shipped node worker's legacy inbox
+signing. `scripts/node-bus-worker.py:440-462` builds three lines when no body digest
+is present, adds `sha256:<digest>` for a body-bound request, and adds
+`audience:<value>` only when that body-bound request also has an audience. Its
+`Signer.headers` at `scripts/node-bus-worker.py:481-496` emits the corresponding
+legacy headers. This is not proof that the normative custody profile is implemented
+or interoperates with a live Crier service; that boundary is not measured here.
+
 Where a custody body also carries `request_digest`, that value uses the Part I §1.9.10
 domain-separated formula over the body excluding `request_digest`, `replay_digest`,
 `signature` and `idempotency_key`; `request_body_digest` is the signed request-byte

@@ -1,0 +1,14 @@
+Audited base: 4324662d59ac72a3d98cc24fb2969067faf04b7b
+Run from repository root: python3 docs/audits/cf590-transcript-probe.py
+Exit status: 0
+unbound: 3 lines; audience=False
+unbound-audience: 3 lines; audience=False
+body-bound: 4 lines; audience=False
+body-audience: 5 lines; audience=True
+PASS: actual worker transcript forms
+
+Run from repository root: python3 scripts/handbook_lint.py
+Exit status: 0
+handbook_lint: clean
+
+Live Crier compatibility was not measured.
