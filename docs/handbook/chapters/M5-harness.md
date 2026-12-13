@@ -316,7 +316,7 @@ key, never merely a key-shaped NAME. A line matching `^[A-Z_]+_API_KEY=` is read
 configured')` — because a bare assignment is exactly the state a turn cannot run on. A non-empty
 value still prints the presence-only PASS (`value not read`), and the value itself is never
 printed on any arm; a `.env` with no matching assignment keeps the previous `no provider key`
-wording. The gate's red control lives in `tests/selftest.sh` §83, which plants the pre-fix
+wording. The gate's red control lives in `tests/selftest.sh` §84, which plants the pre-fix
 grep-only gate text in a fixture copy of the adapter and requires the old false PASS there.
 
 ## 6. Contracts in and out
