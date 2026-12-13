@@ -122,7 +122,10 @@ home for its behaviour is this chapter (OUTLINE M4.S1 "write and validate rows (
   and the `boardctl validate` warning count derived by validating a copy of the tip's board
   files in a temporary directory. Invocation: `python3 scripts/board_snapshot_drift.py`
   (exit 0 PASS naming every derived value, 1 stale or refused with
-  `DRIFT: docs/BOARD.md measured-state block is stale`, 2 usage). `tests/selftest.sh` §85
+  `DRIFT: docs/BOARD.md measured-state block is stale`, 2 usage); on a host
+  without the fleet `boardctl` binary (hosted CI runners) the warning-count
+  leg prints a named skip note instead of failing — the tip label, pair and
+  split stay enforced everywhere. `tests/selftest.sh` §85
   proves the checker green on the shipped block and red on a corrupted count and on a
   non-resolving tip; both red and green outputs are recorded in
   `docs/audits/cf081-snapshot-drift-evidence.txt`.
